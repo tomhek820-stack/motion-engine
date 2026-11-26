@@ -1,0 +1,34 @@
+name: render-video
+on:
+  workflow_dispatch:
+    inputs:
+      project: {description: "folder under projects/ (needs script.txt; audio.mp3 optional for demo)", default: demo}
+      theme: {description: "tech|finance|health|edu|food|sport|travel|calm|auto", default: auto}
+      brand: {description: "channel name shown on video", default: ""}
+      topic: {description: "topic (used by auto theme)", default: ""}
+      preview: {description: "half-resolution preview", type: boolean, default: false}
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.11"}
+      - name: Install
+        run: |
+          sudo apt-get update && sudo apt-get install -y ffmpeg fonts-dejavu-core
+          pip install -r requirements.txt
+      - name: Test
+        run: python -m pytest -q tests
+      - name: Demo audio (only if project has none)
+        run: |
+          P=projects/${{ inputs.project }}
+          [ -f "$P/audio.mp3" ] || python examples/make_demo_audio.py "$P/audio.mp3"
+      - name: Render + verify
+        run: |
+          P=projects/${{ inputs.project }}
+          FLAG=""; [ "${{ inputs.preview }}" = "true" ] && FLAG="--preview"
+          python -m motion_engine run --audio "$P/audio.mp3" --script "$P/script.txt" --theme "${{ inputs.theme }}" \
+            --topic "${{ inputs.topic }}" --brand "${{ inputs.brand }}" --out out --jobs $(nproc) $FLAG
+      - uses: actions/upload-artifact@v4
+        with: {name: video, path: out/}

@@ -1,0 +1,148 @@
+"""Audio timing + script -> storyboard. No LLM, no network."""
+import re, json, subprocess, hashlib
+from .themes import pick
+
+AR_DIAC = re.compile(r'[\u064B-\u0652\u0670\u0640]')
+def norm(s): return AR_DIAC.sub('', s)
+def wt(w): return max(1, len(re.sub(r'[^\w]', '', norm(w))))
+
+def probe_duration(path):
+    out = subprocess.check_output(['ffprobe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'default=nw=1:nk=1', path])
+    return float(out.decode().strip())
+
+def silences(path, noise=-35, d=0.18):
+    p = subprocess.run(['ffmpeg', '-hide_banner', '-i', path, '-af', f'silencedetect=noise={noise}dB:d={d}', '-f', 'null', '-'],
+                       stderr=subprocess.PIPE, text=True)
+    st, res = None, []
+    for ln in p.stderr.splitlines():
+        m = re.search(r'silence_start: (-?[\d.]+)', ln)
+        if m: st = max(0.0, float(m.group(1)))
+        m = re.search(r'silence_end: ([\d.]+)', ln)
+        if m and st is not None: res.append((st, float(m.group(1)))); st = None
+    if st is not None: res.append((st, 1e9))
+    return res
+
+def speech_intervals(sils, dur, min_len=0.10):
+    out, cur = [], 0.0
+    for s, e in sorted(sils):
+        if s - cur >= min_len: out.append((cur, min(s, dur)))
+        cur = max(cur, e)
+        if cur >= dur: break
+    if dur - cur >= min_len: out.append((cur, dur))
+    return out
+
+def segment_sentences(speech, n):
+    """Split speech chunks into n sentences using the n-1 longest gaps."""
+    if n <= 1 or len(speech) <= 1: return [speech]
+    if len(speech) < n: n = len(speech)
+    gaps = sorted(range(len(speech) - 1), key=lambda j: speech[j + 1][0] - speech[j][1], reverse=True)[:n - 1]
+    cuts = sorted(g + 1 for g in gaps); idx = [0] + cuts + [len(speech)]
+    return [speech[idx[i]:idx[i + 1]] for i in range(len(idx) - 1)]
+
+def merge_chunks(chunks, k):
+    chunks = list(chunks)
+    while len(chunks) > k:
+        j = min(range(len(chunks)), key=lambda i: chunks[i][1] - chunks[i][0])
+        if j == 0: nb = 1
+        elif j == len(chunks) - 1: nb = j - 1
+        else: nb = j - 1 if chunks[j][0] - chunks[j - 1][1] < chunks[j + 1][0] - chunks[j][1] else j + 1
+        a, b = sorted((j, nb)); chunks[a:b + 1] = [(chunks[a][0], chunks[b][1])]
+    return chunks
+
+def assign_words(words, chunks):
+    """Contiguous assignment of words to speech chunks minimising speaking-rate deviation (DP). Returns cut indices."""
+    n, k = len(words), len(chunks); Wt = [wt(w) for w in words]; pre = [0]
+    for w in Wt: pre.append(pre[-1] + w)
+    durs = [max(1e-3, e - s) for s, e in chunks]; rate = pre[-1] / sum(durs); INF = 1e18
+    dp = [[INF] * (n + 1) for _ in range(k + 1)]; bk = [[0] * (n + 1) for _ in range(k + 1)]; dp[0][0] = 0
+    for i in range(1, k + 1):
+        for j in range(i, n + 1):
+            for a in range(i - 1, j):
+                if dp[i - 1][a] >= INF: continue
+                cost = dp[i - 1][a] + ((pre[j] - pre[a]) / durs[i - 1] - rate) ** 2
+                if j < n and not words[j - 1].endswith(('،', ',', ':', '؟', '?', '.', '!', '؛')): cost += 0.6
+                if cost < dp[i][j]: dp[i][j] = cost; bk[i][j] = a
+    cuts, j = [n], n
+    for i in range(k, 0, -1): j = bk[i][j]; cuts.append(j)
+    return cuts[::-1]
+
+def words_timing(words, chunks):
+    k = min(len(chunks), len(words)); chunks = merge_chunks(chunks, k); cuts = assign_words(words, chunks); out = []
+    for i, (s, e) in enumerate(chunks):
+        ws = words[cuts[i]:cuts[i + 1]]; W = [wt(w) for w in ws]; tot = sum(W) or 1; t = s
+        for w, x in zip(ws, W):
+            dd = (e - s) * x / tot; out.append(dict(w=w, s=round(t, 3), e=round(t + dd, 3))); t += dd
+    return out
+
+ICON_KEYS = {
+ 'mic': ['صوت', 'ميكروفون', 'تسجيل', 'تعليق', 'voice', 'audio', 'mic', 'record'], 'play': ['فيديو', 'مقطع', 'تشغيل', 'video', 'play', 'clip'],
+ 'lock': ['اشتراك', 'كلمة مرور', 'قفل', 'password', 'lock', 'subscription'], 'check': ['جاهز', 'نجاح', 'تحقق', 'done', 'ready', 'success'],
+ 'bolt': ['سرعة', 'سريع', 'بسرعة', 'فور', 'ذكاء', 'fast', 'speed', 'ai '], 'gear': ['أتمتة', 'اتمتة', 'أداة', 'اداة', 'إعداد', 'tool', 'automat', 'settings'],
+ 'bulb': ['فكرة', 'أفكار', 'ابتكار', 'idea'], 'chart': ['نمو', 'أرباح', 'ارباح', 'مبيعات', 'إحصائ', 'بيانات', 'تحليل', 'growth', 'data', 'sales'],
+ 'shield': ['أمان', 'حماية', 'أمن', 'security', 'safe'], 'globe': ['إنترنت', 'انترنت', 'موقع', 'سحابة', 'web', 'online', 'cloud'],
+ 'heart': ['صحة', 'حب', 'علاج', 'health', 'love'], 'search': ['بحث', 'اكتشف', 'ابحث', 'search', 'find', 'discover'],
+ 'user': ['مستخدم', 'شخص', 'صانع', 'عميل', 'مبرمج', 'user', 'creator', 'people'], 'star': ['أفضل', 'مميز', 'تقييم', 'best', 'top'],
+ 'wave': ['موجة', 'نبرة', 'نطق', 'wave'],
+}
+DEFAULT_ICONS = ['bolt', 'gear', 'bulb', 'chart', 'globe', 'star', 'user', 'search']
+STEP_W = ['أولا', 'أولاً', 'ثانيا', 'ثم', 'بعدها', 'خطوة', 'خطوات', 'first', 'then', 'step', 'next']
+CMP_W = ['بدل', 'مقابل', 'بدلا', 'بدلاً', 'قبل', 'بعد', 'أفضل من', 'instead', 'versus', ' vs ', 'unlike', 'without']
+def icons_for(text, extra=()):
+    t = norm(text).lower(); found = [k for k, ks in ICON_KEYS.items() if any(norm(w) in t for w in ks)]
+    for d in list(extra) + DEFAULT_ICONS:
+        if d not in found: found.append(d)
+    return found[:4]
+def num_in(text):
+    t = text.translate(str.maketrans('٠١٢٣٤٥٦٧٨٩٫٬', '0123456789.,')); m = re.search(r'\d+(?:[.,]\d+)?', t)
+    if not m: return None
+    v = float(m.group(0).replace(',', '')); return v
+def clauses(text):
+    cs = [c.strip() for c in re.split(r'[،,:؛;؟?!.]+', text) if c.strip()]
+    return [' '.join(c.split()[:5]) for c in cs]
+
+def pick_template(i, n, text, prev, cl):
+    t = text.lower()
+    if i == n - 1 and n > 1: return 'cta'
+    if num_in(text) is not None and 'stat' != prev: return 'stat'
+    if any(w in t for w in STEP_W) and len(cl) >= 2: return 'steps'
+    if any(w in t for w in CMP_W) and len(cl) >= 2 and prev != 'compare': return 'compare'
+    if i == 0: return 'hero_icon'
+    if len(cl) >= 3 and prev != 'list': return 'list'
+    cyc = ['flow', 'data_bars', 'hero_icon', 'list']; cyc = [c for c in cyc if c != prev]
+    return cyc[i % len(cyc)]
+
+def plan(audio, script_lines, theme='auto', topic='', brand='', fps=30, lang_hint=None):
+    dur = probe_duration(audio); sp = speech_intervals(silences(audio), dur)
+    n = len(script_lines)
+    if not sp: raise SystemExit("No speech detected in audio.")
+    groups = segment_sentences(sp, n)
+    if len(groups) < n:   # fewer detected chunks than sentences: proportional fallback
+        total = sp[-1][1] - sp[0][0]; ch = [wt(s) for s in script_lines]; t = sp[0][0]; groups = []
+        for c in ch: dd = total * c / sum(ch); groups.append([(t, t + dd)]); t += dd
+    sents = []
+    for line, g in zip(script_lines, groups):
+        words = line.split(); wl = words_timing(words, g)
+        sents.append(dict(text=line, start=g[0][0], end=g[-1][1], words=wl))
+    th = pick(theme, topic or ' '.join(script_lines[:2])); scenes = []; prev = ''
+    for i, s in enumerate(sents):
+        cl = clauses(s['text']); tpl = pick_template(i, n, s['text'], prev, cl); prev = tpl
+        start = 0.0 if i == 0 else s['start']; end = dur if i == n - 1 else sents[i + 1]['start']
+        seed = int(hashlib.md5((s['text'] + str(i)).encode()).hexdigest()[:6], 16) % 997 / 100
+        scenes.append(dict(start=round(start, 3), end=round(end, 3), template=tpl, tag=' '.join(s['text'].split()[:3]).strip('،,:؟?.!'),
+                           icons=icons_for(s['text'], [DEFAULT_ICONS[i % 8]]), clauses=cl, num=num_in(s['text']), seed=seed,
+                           transition=['slide', 'push', 'zoom'][i % 3], camera=['in', 'out', 'drift', 'tilt'][i % 4]))
+    return dict(meta=dict(duration=dur, fps=fps, theme=th, brand=brand, topic=topic, audio=audio), scenes=scenes, sentences=sents)
+
+def ts(x):
+    ms = int(round(x * 1000)); h, ms = divmod(ms, 3600000); m, ms = divmod(ms, 60000); s, ms = divmod(ms, 1000)
+    return f"{h:02}:{m:02}:{s:02},{ms:03}"
+def write_side_files(sb, outdir):
+    import os; os.makedirs(outdir, exist_ok=True); dur = sb['meta']['duration']
+    with open(f"{outdir}/subtitles.srt", 'w', encoding='utf-8') as f:
+        for i, s in enumerate(sb['sentences'], 1):
+            w = s['text'].split(); mid = (len(w) + 1) // 2; txt = s['text'] if len(s['text']) <= 34 else ' '.join(w[:mid]) + '\n' + ' '.join(w[mid:])
+            f.write(f"{i}\n{ts(s['start'])} --> {ts(min(s['end'] + .15, dur))}\n{txt}\n\n")
+    with open(f"{outdir}/transcript.txt", 'w', encoding='utf-8') as f:
+        f.write("# Reference script (not ASR). Sentence timing from silence detection; word timing is estimated.\n")
+        for s in sb['sentences']: f.write(f"[{s['start']:06.2f} - {s['end']:06.2f}] {s['text']}\n")
+    json.dump(sb, open(f"{outdir}/storyboard.json", 'w', encoding='utf-8'), ensure_ascii=False, indent=1)

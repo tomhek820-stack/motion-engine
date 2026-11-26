@@ -1,0 +1,6 @@
+out/
+out*/
+__pycache__/
+*.pyc
+projects/demo/audio.mp3
+smoke_audio.mp3
