@@ -111,18 +111,33 @@ def pick_template(i, n, text, prev, cl):
     cyc = ['flow', 'data_bars', 'hero_icon', 'list']; cyc = [c for c in cyc if c != prev]
     return cyc[i % len(cyc)]
 
-def plan(audio, script_lines, theme='auto', topic='', brand='', fps=30, lang_hint=None):
-    dur = probe_duration(audio); sp = speech_intervals(silences(audio), dur)
-    n = len(script_lines)
-    if not sp: raise SystemExit("No speech detected in audio.")
-    groups = segment_sentences(sp, n)
-    if len(groups) < n:   # fewer detected chunks than sentences: proportional fallback
-        total = sp[-1][1] - sp[0][0]; ch = [wt(s) for s in script_lines]; t = sp[0][0]; groups = []
-        for c in ch: dd = total * c / sum(ch); groups.append([(t, t + dd)]); t += dd
-    sents = []
-    for line, g in zip(script_lines, groups):
-        words = line.split(); wl = words_timing(words, g)
-        sents.append(dict(text=line, start=g[0][0], end=g[-1][1], words=wl))
+def sentences_from_asr(script_lines, asr_words, dur):
+    from . import asr
+    flat = [w for l in script_lines for w in l.split()]; al, cov = asr.align(flat, asr_words, dur)
+    if cov < 0.5: return None, cov, al
+    sents, k = [], 0
+    for line in script_lines:
+        cnt = len(line.split()); ws = [dict(w=x['w'], s=x['s'], e=x['e']) for x in al[k:k + cnt]]; k += cnt
+        sents.append(dict(text=line, start=ws[0]['s'], end=ws[-1]['e'], words=ws))
+    return sents, cov, al
+
+def plan(audio, script_lines, theme='auto', topic='', brand='', fps=30, lang_hint=None, asr_words=None):
+    dur = probe_duration(audio); n = len(script_lines); timing_source = 'silence-estimated (word timing approximate)'; asr_cov = None; al = None; sents = None
+    if asr_words:
+        sents, asr_cov, al = sentences_from_asr(script_lines, asr_words, dur)
+        if sents: timing_source = f'asr-aligned ({asr_cov:.0%} of script words matched)'
+        else: print(f"WARNING: ASR matched only {asr_cov:.0%} of script words; falling back to silence-based timing")
+    if sents is None:
+        sp = speech_intervals(silences(audio), dur)
+        if not sp: raise SystemExit("No speech detected in audio.")
+        groups = segment_sentences(sp, n)
+        if len(groups) < n:   # fewer detected chunks than sentences: proportional fallback
+            total = sp[-1][1] - sp[0][0]; ch = [wt(s) for s in script_lines]; t = sp[0][0]; groups = []
+            for c in ch: dd = total * c / sum(ch); groups.append([(t, t + dd)]); t += dd
+        sents = []
+        for line, g in zip(script_lines, groups):
+            words = line.split(); wl = words_timing(words, g)
+            sents.append(dict(text=line, start=g[0][0], end=g[-1][1], words=wl))
     th = pick(theme, topic or ' '.join(script_lines[:2])); scenes = []; prev = ''
     for i, s in enumerate(sents):
         cl = clauses(s['text']); tpl = pick_template(i, n, s['text'], prev, cl); prev = tpl
@@ -131,7 +146,7 @@ def plan(audio, script_lines, theme='auto', topic='', brand='', fps=30, lang_hin
         scenes.append(dict(start=round(start, 3), end=round(end, 3), template=tpl, tag=' '.join(s['text'].split()[:3]).strip('،,:؟?.!'),
                            icons=icons_for(s['text'], [DEFAULT_ICONS[i % 8]]), clauses=cl, num=num_in(s['text']), seed=seed,
                            transition=['slide', 'push', 'zoom'][i % 3], camera=['in', 'out', 'drift', 'tilt'][i % 4]))
-    return dict(meta=dict(duration=dur, fps=fps, theme=th, brand=brand, topic=topic, audio=audio), scenes=scenes, sentences=sents)
+    return dict(meta=dict(duration=dur, fps=fps, theme=th, brand=brand, topic=topic, audio=audio, timing_source=timing_source, asr_coverage=asr_cov), scenes=scenes, sentences=sents, asr_alignment=al)
 
 def ts(x):
     ms = int(round(x * 1000)); h, ms = divmod(ms, 3600000); m, ms = divmod(ms, 60000); s, ms = divmod(ms, 1000)
@@ -143,6 +158,9 @@ def write_side_files(sb, outdir):
             w = s['text'].split(); mid = (len(w) + 1) // 2; txt = s['text'] if len(s['text']) <= 34 else ' '.join(w[:mid]) + '\n' + ' '.join(w[mid:])
             f.write(f"{i}\n{ts(s['start'])} --> {ts(min(s['end'] + .15, dur))}\n{txt}\n\n")
     with open(f"{outdir}/transcript.txt", 'w', encoding='utf-8') as f:
-        f.write("# Reference script (not ASR). Sentence timing from silence detection; word timing is estimated.\n")
+        f.write(f"# Reference script. Timing source: {sb['meta'].get('timing_source')}\n")
         for s in sb['sentences']: f.write(f"[{s['start']:06.2f} - {s['end']:06.2f}] {s['text']}\n")
+    if sb.get('asr_alignment'):
+        from . import asr
+        open(f"{outdir}/asr_diff.txt", 'w', encoding='utf-8').write("# script word -> what the recognizer heard (review these)\n" + '\n'.join(asr.diff_report(sb['asr_alignment'])) + '\n')
     json.dump(sb, open(f"{outdir}/storyboard.json", 'w', encoding='utf-8'), ensure_ascii=False, indent=1)

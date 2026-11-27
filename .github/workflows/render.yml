@@ -7,6 +7,8 @@ on:
       brand: {description: "channel name shown on video", default: ""}
       topic: {description: "topic (used by auto theme)", default: ""}
       preview: {description: "half-resolution preview", type: boolean, default: false}
+      asr: {description: "accurate word timing with faster-whisper (downloads a model)", type: boolean, default: false}
+      asr_model: {description: "whisper model size (tiny|base|small|medium)", default: small}
 jobs:
   render:
     runs-on: ubuntu-latest
@@ -18,6 +20,9 @@ jobs:
         run: |
           sudo apt-get update && sudo apt-get install -y ffmpeg fonts-dejavu-core
           pip install -r requirements.txt
+      - name: Install ASR (optional)
+        if: ${{ inputs.asr }}
+        run: pip install faster-whisper
       - name: Test
         run: python -m pytest -q tests
       - name: Demo audio (only if project has none)
@@ -28,6 +33,7 @@ jobs:
         run: |
           P=projects/${{ inputs.project }}
           FLAG=""; [ "${{ inputs.preview }}" = "true" ] && FLAG="--preview"
+          [ "${{ inputs.asr }}" = "true" ] && FLAG="$FLAG --asr faster-whisper --asr-model ${{ inputs.asr_model }}"
           python -m motion_engine run --audio "$P/audio.mp3" --script "$P/script.txt" --theme "${{ inputs.theme }}" \
             --topic "${{ inputs.topic }}" --brand "${{ inputs.brand }}" --out out --jobs $(nproc) $FLAG
       - uses: actions/upload-artifact@v4
