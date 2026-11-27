@@ -4,7 +4,8 @@ def main():
     ap = argparse.ArgumentParser(prog='motion_engine', description='Free offline motion-graphics video engine')
     sub = ap.add_subparsers(dest='cmd', required=True)
     for name in ('plan', 'run'):
-        p = sub.add_parser(name); p.add_argument('--audio', required=True); p.add_argument('--script', required=True)
+        p = sub.add_parser(name); p.add_argument('--audio', default=None); p.add_argument('--script', required=True)
+        p.add_argument('--tts', choices=['none', 'supertonic'], default='none'); p.add_argument('--voice', type=int, default=0, help='speaker id 0-9'); p.add_argument('--speed', type=float, default=1.0); p.add_argument('--tts-steps', type=int, default=8); p.add_argument('--tts-model-dir', default=None)
         p.add_argument('--theme', default='auto'); p.add_argument('--topic', default=''); p.add_argument('--brand', default=''); p.add_argument('--out', default='out')
         p.add_argument('--fps', type=int, default=30)
         p.add_argument('--asr', choices=['none', 'faster-whisper'], default='none'); p.add_argument('--asr-json', default=None, help='word timings from any ASR tool')
@@ -13,16 +14,30 @@ def main():
     r = sub.add_parser('render'); r.add_argument('--plan', required=True); r.add_argument('--audio'); r.add_argument('--out', default='out/video.mp4')
     r.add_argument('--preview', action='store_true'); r.add_argument('--jobs', type=int, default=1); r.add_argument('--frames', type=float, nargs='*'); r.add_argument('--crf', type=int, default=18)
     v = sub.add_parser('verify'); v.add_argument('video'); v.add_argument('audio'); v.add_argument('--preview', action='store_true')
+    sp_ = sub.add_parser('speak'); sp_.add_argument('--script', required=True); sp_.add_argument('--out', default='out_tts'); sp_.add_argument('--voice', type=int, default=0)
+    sp_.add_argument('--speed', type=float, default=1.0); sp_.add_argument('--tts-steps', type=int, default=8); sp_.add_argument('--lang', default='ar'); sp_.add_argument('--tts-model-dir', default=None)
+    vs = sub.add_parser('voice-samples'); vs.add_argument('--text', default='مرحبا بكم في قناتنا، هذا اختبار للصوت.'); vs.add_argument('--out', default='voice_samples'); vs.add_argument('--lang', default='ar'); vs.add_argument('--tts-model-dir', default=None)
     sub.add_parser('themes')
     a = ap.parse_args()
     if a.cmd == 'themes': print('\n'.join(list(themes.THEMES) + ['auto'])); return
+    if a.cmd == 'voice-samples':
+        from . import tts; tts.voice_samples(a.text, a.out, a.lang, model_dir=a.tts_model_dir); print('Listen to the files and pick the voice id (0-9) you like.'); return
+    if a.cmd == 'speak':
+        from . import tts
+        lines = [l.strip() for l in open(a.script, encoding='utf-8') if l.strip() and not l.startswith('#')]
+        mp3, b = tts.speak(lines, a.out, a.voice, a.lang, a.speed, a.tts_steps, model_dir=a.tts_model_dir); print('audio:', mp3); return
     if a.cmd == 'verify':
         ok, rep = V.verify(a.video, a.audio, .5 if a.preview else 1.0); print('\n'.join(rep)); sys.exit(0 if ok else 1)
     if a.cmd in ('plan', 'run'):
         lines = [l.strip() for l in open(a.script, encoding='utf-8') if l.strip() and not l.startswith('#')]
         from . import asr as _asr
+        bounds = None
+        if getattr(a, 'tts', 'none') == 'supertonic':
+            from . import tts
+            os.makedirs(a.out, exist_ok=True); a.audio, bounds = tts.speak(lines, a.out, a.voice, a.lang if hasattr(a, 'lang') else 'ar', a.speed, a.tts_steps, model_dir=a.tts_model_dir)
+        if not a.audio: sys.exit('provide --audio or --tts supertonic')
         aw = _asr.get_words(a.asr, a.audio, a.asr_model, a.lang, a.asr_json)
-        sb = planner.plan(a.audio, lines, a.theme, a.topic, a.brand, a.fps, asr_words=aw); planner.write_side_files(sb, a.out)
+        sb = planner.plan(a.audio, lines, a.theme, a.topic, a.brand, a.fps, asr_words=aw, sentence_bounds=bounds); planner.write_side_files(sb, a.out)
         print('timing source:', sb['meta']['timing_source'])
         print(f"planned {len(sb['scenes'])} scenes -> {a.out}/storyboard.json (edit it, then: render --plan ...)")
         for s in sb['scenes']: print(f"  {s['start']:6.2f}-{s['end']:6.2f}  {s['template']:10s} {s['tag']}")

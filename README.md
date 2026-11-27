@@ -36,3 +36,14 @@ python -m motion_engine run --audio a.mp3 --script s.txt --asr-json words.json -
 ```
 تُطابَق كلمات ASR مع نصك بمحاذاة تسلسلية تتسامح مع الأخطاء الإملائية والكلمات الساقطة، وتُستكمل الكلمات غير المسموعة بالاستيفاء. إن طابق أقل من 50% من الكلمات يعود تلقائيًا إلى توقيت الصمت مع تحذير. يُكتب `asr_diff.txt` بالكلمات التي لم تُسمع أو سُمعت مختلفة لمراجعتها، ويُذكر مصدر التوقيت في `report.md`.
 **غير مجرَّب:** المحرك faster-whisper نفسه لم يُشغَّل في بيئة التطوير (لا إنترنت)؛ المطابقة اختُبرت بمخرجات محاكاة. جودة ASR للهجات العامية متفاوتة، فراجع `asr_diff.txt`.
+
+## صوت عربي محلي بلا مفاتيح: Supertonic 3 (v0.3)
+يولّد المحرك التعليق الصوتي بنفسه عبر Supertonic 3 على sherpa-onnx (10 أصوات: F1–F5 وM1–M5؛ العربية مدعومة).
+```bash
+pip install sherpa-onnx            # على Termux يلزم إصدار >= 1.13.8 (حسب ما ذُكر لي؛ لم أتحقق منه)
+python -m motion_engine voice-samples --out voices        # 10 عينات (voice_0..voice_9.wav) لتختار منها
+python -m motion_engine run --script s.txt --tts supertonic --voice 3 --theme auto --brand "NAME" --out out --jobs 4
+python -m motion_engine speak --script s.txt --voice 3 --out out_tts   # صوت فقط
+```
+يُنتج الصوت جملةً جملة بفاصل ثانية، فتُعرف حدود الجمل بدقة. أول تشغيل ينزّل النموذج (~300MB) إلى `~/.cache/motion_engine`.
+**غير مجرَّب على المكتبة الحقيقية:** كُتبت الواجهة وفق وثائق sherpa-onnx واختُبر المنطق بمحاكٍ فقط. إن اختلفت أسماء حقول `OfflineTtsSupertonicModelConfig` سيطبع الخطأ الحقول المتاحة. ترتيب الأصوات (أي رقم = أي صوت) غير موثّق لدي، فاستمع للعينات.

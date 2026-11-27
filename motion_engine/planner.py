@@ -121,12 +121,18 @@ def sentences_from_asr(script_lines, asr_words, dur):
         sents.append(dict(text=line, start=ws[0]['s'], end=ws[-1]['e'], words=ws))
     return sents, cov, al
 
-def plan(audio, script_lines, theme='auto', topic='', brand='', fps=30, lang_hint=None, asr_words=None):
+def plan(audio, script_lines, theme='auto', topic='', brand='', fps=30, lang_hint=None, asr_words=None, sentence_bounds=None):
     dur = probe_duration(audio); n = len(script_lines); timing_source = 'silence-estimated (word timing approximate)'; asr_cov = None; al = None; sents = None
     if asr_words:
         sents, asr_cov, al = sentences_from_asr(script_lines, asr_words, dur)
         if sents: timing_source = f'asr-aligned ({asr_cov:.0%} of script words matched)'
         else: print(f"WARNING: ASR matched only {asr_cov:.0%} of script words; falling back to silence-based timing")
+    if sents is None and sentence_bounds:
+        sp = speech_intervals(silences(audio), dur); sents = []
+        for line, (bs, be) in zip(script_lines, sentence_bounds):
+            ch = [(max(s, bs), min(e, be)) for s, e in sp if e > bs and s < be and min(e, be) - max(s, bs) >= 0.1] or [(bs, be)]
+            wl = words_timing(line.split(), ch); sents.append(dict(text=line, start=wl[0]['s'], end=wl[-1]['e'], words=wl))
+        timing_source = 'tts exact sentence bounds (word timing estimated inside each sentence)'
     if sents is None:
         sp = speech_intervals(silences(audio), dur)
         if not sp: raise SystemExit("No speech detected in audio.")
