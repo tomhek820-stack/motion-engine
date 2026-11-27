@@ -4,3 +4,4 @@ __pycache__/
 *.pyc
 projects/demo/audio.mp3
 smoke_audio.mp3
+projects/*/audio.mp3
