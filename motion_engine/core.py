@@ -31,28 +31,29 @@ def mix(c1, c2, k): k = clamp(k); return tuple(int(c1[i] + (c2[i] - c1[i]) * k) 
 def dim(c, k): return tuple(int(v * k) for v in c)
 
 # ---------- fonts / text ----------
-_FONT = None
-def find_font():
-    global _FONT
-    if _FONT: return _FONT
-    cands = [os.environ.get('MOTION_FONT', ''),
-             '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',
-             '/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf',
-             '/data/data/com.termux/files/usr/share/fonts/TTF/DejaVuSans-Bold.ttf',
-             '/data/data/com.termux/files/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf']
-    for pat in ('/system/fonts/*Arabic*Bold*.ttf', '/system/fonts/*Arabic*.ttf', '/system/fonts/*Arabic*.otf',
-                '/usr/share/fonts/**/*Arabic*.ttf', '/data/data/com.termux/files/usr/share/fonts/**/*.ttf'):
+CACHE = os.path.join(os.path.expanduser("~"), ".cache", "motion_engine")
+_FONTS = {}
+_WEIGHT_FILES = {'black': ['Tajawal-ExtraBold.ttf', 'Almarai-ExtraBold.ttf', 'Tajawal-Bold.ttf'],
+                 'bold': ['Tajawal-Bold.ttf', 'Almarai-Bold.ttf'], 'medium': ['Tajawal-Medium.ttf', 'Tajawal-Bold.ttf']}
+def find_font(weight='bold'):
+    if weight in _FONTS: return _FONTS[weight]
+    cands = [os.environ.get('MOTION_FONT', '')] if os.environ.get('MOTION_FONT') else []
+    for fn in _WEIGHT_FILES.get(weight, []): cands.append(os.path.join(CACHE, 'fonts', fn))
+    cands += ['/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf', '/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf',
+              '/data/data/com.termux/files/usr/share/fonts/TTF/DejaVuSans-Bold.ttf', '/data/data/com.termux/files/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf']
+    for pat in ('/system/fonts/*Arabic*Bold*.ttf', '/system/fonts/*Arabic*.ttf', '/usr/share/fonts/**/*Arabic*.ttf', '/data/data/com.termux/files/usr/share/fonts/**/*.ttf'):
         cands += sorted(glob.glob(pat, recursive=True))
     for p in cands:
-        if p and os.path.exists(p): _FONT = p; return p
-    raise RuntimeError("No Arabic-capable font found. Set MOTION_FONT=/path/to/font.ttf")
+        if p and os.path.exists(p): _FONTS[weight] = p; return p
+    raise RuntimeError("No Arabic-capable font found. Run `python -m motion_engine assets` or set MOTION_FONT=/path/font.ttf")
 
 def is_ar(s): return any('\u0600' <= ch <= '\u06FF' for ch in s)
 _sc = {}
-def sprite(txt, size, color=WH, stroke=0):
-    key = (txt, size, color, stroke)
+def sprite(txt, size, color=WH, stroke=0, weight='bold'):
+    key = (txt, size, color, stroke, weight)
     if key in _sc: return _sc[key]
-    f = ImageFont.truetype(find_font(), size, layout_engine=ImageFont.Layout.RAQM)
+    if len(_sc) > 3000: _sc.clear()
+    f = ImageFont.truetype(find_font(weight), size, layout_engine=ImageFont.Layout.RAQM)
     ar = is_ar(txt); kw = dict(direction='rtl', language='ar') if ar else dict(direction='ltr', language='en')
     d = ImageDraw.Draw(Image.new('RGBA', (8, 8)))
     bb = d.textbbox((0, 0), txt, font=f, stroke_width=stroke, **kw)
@@ -70,12 +71,12 @@ def blit(dst, spr, cx, cy, alpha=1.0):
     roi = dst[Y0:Y1, X0:X1].astype(np.float32)
     dst[Y0:Y1, X0:X1] = (roi * (1 - a) + s[:, :, :3].astype(np.float32) * a).astype(np.uint8)
 
-def fit_label(dst, text, cx, cy, size, maxw, color=WH, alpha=1.0):
+def fit_label(dst, text, cx, cy, size, maxw, color=WH, alpha=1.0, weight='bold'):
     while size > 22:
-        sp = sprite(text, size, color, 2)
+        sp = sprite(text, size, color, 0, weight)
         if sp.shape[1] <= maxw: break
         size -= 4
-    sp = sprite(text, size, color, 2); blit(dst, sp, cx, cy, alpha)
+    sp = sprite(text, size, color, 0, weight); blit(dst, sp, cx, cy, alpha)
 
 # ---------- shapes ----------
 def rr(img, x0, y0, x1, y1, r, col, th=-1):
@@ -135,3 +136,15 @@ def make_bg():
     elif st == 'diag':
         for k in range(-H, W, 110): cv2.line(bg, (k, 0), (k + H, H), g, 1, AA)
     return bg
+
+
+def fit_wrap(dst, text, cx, cy, size, maxw, color=WH, alpha=1.0, weight='bold', min_size=34, line_h=1.25):
+    """One line if it fits at >= min_size, otherwise two balanced lines (shrinking only if still too wide)."""
+    words = text.split(); sz = size
+    while sz >= min_size:
+        if sprite(text, sz, color, 0, weight).shape[1] <= maxw: blit(dst, sprite(text, sz, color, 0, weight), cx, cy, alpha); return
+        sz -= 4
+    if len(words) < 2: return fit_label(dst, text, cx, cy, size, maxw, color, alpha, weight)
+    best = min(range(1, len(words)), key=lambda i: abs(len(' '.join(words[:i])) - len(' '.join(words[i:])))); l1, l2 = ' '.join(words[:best]), ' '.join(words[best:]); sz = size
+    while sz > 26 and max(sprite(l1, sz, color, 0, weight).shape[1], sprite(l2, sz, color, 0, weight).shape[1]) > maxw: sz -= 3
+    h = int(sz * line_h); blit(dst, sprite(l1, sz, color, 0, weight), cx, cy - h / 2, alpha); blit(dst, sprite(l2, sz, color, 0, weight), cx, cy + h / 2, alpha)

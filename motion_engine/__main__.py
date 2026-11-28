@@ -7,7 +7,8 @@ def main():
         p = sub.add_parser(name); p.add_argument('--audio', default=None); p.add_argument('--script', required=True)
         p.add_argument('--tts', choices=['none', 'supertonic'], default='none'); p.add_argument('--voice', type=int, default=0, help='speaker id 0-9'); p.add_argument('--speed', type=float, default=1.0); p.add_argument('--tts-steps', type=int, default=8); p.add_argument('--tts-model-dir', default=None)
         p.add_argument('--theme', default='auto'); p.add_argument('--topic', default=''); p.add_argument('--brand', default=''); p.add_argument('--out', default='out')
-        p.add_argument('--fps', type=int, default=30)
+        p.add_argument('--fps', type=int, default=30); p.add_argument('--kind', choices=['explainer', 'ad', 'tutorial'], default='explainer', help='video type: affects scene choice and transitions')
+        p.add_argument('--lexicon', default=None, help='pronounce.json: word -> spoken form (diacritised Arabic / Latin terms)')
         p.add_argument('--asr', choices=['none', 'faster-whisper'], default='none'); p.add_argument('--asr-json', default=None, help='word timings from any ASR tool')
         p.add_argument('--asr-model', default='small'); p.add_argument('--lang', default='ar')
         if name == 'run': p.add_argument('--preview', action='store_true', help='half resolution'); p.add_argument('--jobs', type=int, default=1); p.add_argument('--crf', type=int, default=18)
@@ -17,27 +18,35 @@ def main():
     sp_ = sub.add_parser('speak'); sp_.add_argument('--script', required=True); sp_.add_argument('--out', default='out_tts'); sp_.add_argument('--voice', type=int, default=0)
     sp_.add_argument('--speed', type=float, default=1.0); sp_.add_argument('--tts-steps', type=int, default=8); sp_.add_argument('--lang', default='ar'); sp_.add_argument('--tts-model-dir', default=None)
     vs = sub.add_parser('voice-samples'); vs.add_argument('--text', default='مرحبا بكم في قناتنا، هذا اختبار للصوت.'); vs.add_argument('--out', default='voice_samples'); vs.add_argument('--lang', default='ar'); vs.add_argument('--tts-model-dir', default=None)
-    sub.add_parser('themes')
+    sub.add_parser('themes'); sub.add_parser('assets')
+    sh = sub.add_parser('speech'); sh.add_argument('--script', required=True); sh.add_argument('--lexicon', default=None)
     a = ap.parse_args()
     if a.cmd == 'themes': print('\n'.join(list(themes.THEMES) + ['auto'])); return
+    if a.cmd == 'assets':
+        from . import assets; f, n = assets.fetch_all(); print(f'fonts ok: {f}/5, lucide icons: {n}'); return
+    if a.cmd == 'speech':
+        from . import speech; items = speech.parse_script([l.strip() for l in open(a.script, encoding='utf-8') if l.strip() and not l.startswith('#')], speech.load_lexicon(a.lexicon)); print(speech.report(items)); return
     if a.cmd == 'voice-samples':
         from . import tts; tts.voice_samples(a.text, a.out, a.lang, model_dir=a.tts_model_dir); print('Listen to the files and pick the voice id (0-9) you like.'); return
     if a.cmd == 'speak':
         from . import tts
-        lines = [l.strip() for l in open(a.script, encoding='utf-8') if l.strip() and not l.startswith('#')]
+        from . import speech as _sp
+        lines = [it['speech'] for it in _sp.parse_script([l.strip() for l in open(a.script, encoding='utf-8') if l.strip() and not l.startswith('#')])]
         mp3, b = tts.speak(lines, a.out, a.voice, a.lang, a.speed, a.tts_steps, model_dir=a.tts_model_dir); print('audio:', mp3); return
     if a.cmd == 'verify':
         ok, rep = V.verify(a.video, a.audio, .5 if a.preview else 1.0); print('\n'.join(rep)); sys.exit(0 if ok else 1)
     if a.cmd in ('plan', 'run'):
-        lines = [l.strip() for l in open(a.script, encoding='utf-8') if l.strip() and not l.startswith('#')]
-        from . import asr as _asr
+        from . import speech as _sp, asr as _asr
+        raw = [l.strip() for l in open(a.script, encoding='utf-8') if l.strip() and not l.startswith('#')]
+        items = _sp.parse_script(raw, _sp.load_lexicon(a.lexicon)); lines = [it['display'] for it in items]; speech_lines = [it['speech'] for it in items]
+        os.makedirs(a.out, exist_ok=True); open(f"{a.out}/speech_report.txt", 'w', encoding='utf-8').write(_sp.report(items) + '\n')
         bounds = None
         if getattr(a, 'tts', 'none') == 'supertonic':
             from . import tts
-            os.makedirs(a.out, exist_ok=True); a.audio, bounds = tts.speak(lines, a.out, a.voice, a.lang if hasattr(a, 'lang') else 'ar', a.speed, a.tts_steps, model_dir=a.tts_model_dir)
+            os.makedirs(a.out, exist_ok=True); a.audio, bounds = tts.speak(speech_lines, a.out, a.voice, a.lang if hasattr(a, 'lang') else 'ar', a.speed, a.tts_steps, model_dir=a.tts_model_dir)
         if not a.audio: sys.exit('provide --audio or --tts supertonic')
         aw = _asr.get_words(a.asr, a.audio, a.asr_model, a.lang, a.asr_json)
-        sb = planner.plan(a.audio, lines, a.theme, a.topic, a.brand, a.fps, asr_words=aw, sentence_bounds=bounds); planner.write_side_files(sb, a.out)
+        sb = planner.plan(a.audio, lines, a.theme, a.topic, a.brand, a.fps, asr_words=aw, sentence_bounds=bounds, kind=a.kind); planner.write_side_files(sb, a.out)
         print('timing source:', sb['meta']['timing_source'])
         print(f"planned {len(sb['scenes'])} scenes -> {a.out}/storyboard.json (edit it, then: render --plan ...)")
         for s in sb['scenes']: print(f"  {s['start']:6.2f}-{s['end']:6.2f}  {s['template']:10s} {s['tag']}")

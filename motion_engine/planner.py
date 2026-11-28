@@ -75,23 +75,46 @@ def words_timing(words, chunks):
     return out
 
 ICON_KEYS = {
- 'mic': ['صوت', 'ميكروفون', 'تسجيل', 'تعليق', 'voice', 'audio', 'mic', 'record'], 'play': ['فيديو', 'مقطع', 'تشغيل', 'video', 'play', 'clip'],
- 'lock': ['اشتراك', 'كلمة مرور', 'قفل', 'password', 'lock', 'subscription'], 'check': ['جاهز', 'نجاح', 'تحقق', 'done', 'ready', 'success'],
- 'bolt': ['سرعة', 'سريع', 'بسرعة', 'فور', 'ذكاء', 'fast', 'speed', 'ai '], 'gear': ['أتمتة', 'اتمتة', 'أداة', 'اداة', 'إعداد', 'tool', 'automat', 'settings'],
- 'bulb': ['فكرة', 'أفكار', 'ابتكار', 'idea'], 'chart': ['نمو', 'أرباح', 'ارباح', 'مبيعات', 'إحصائ', 'بيانات', 'تحليل', 'growth', 'data', 'sales'],
- 'shield': ['أمان', 'حماية', 'أمن', 'security', 'safe'], 'globe': ['إنترنت', 'انترنت', 'موقع', 'سحابة', 'web', 'online', 'cloud'],
- 'heart': ['صحة', 'حب', 'علاج', 'health', 'love'], 'search': ['بحث', 'اكتشف', 'ابحث', 'search', 'find', 'discover'],
- 'user': ['مستخدم', 'شخص', 'صانع', 'عميل', 'مبرمج', 'user', 'creator', 'people'], 'star': ['أفضل', 'مميز', 'تقييم', 'best', 'top'],
- 'wave': ['موجة', 'نبرة', 'نطق', 'wave'],
+ 'mic': ['صوت', 'ميكروفون', 'تسجيل', 'تعليق', 'voice', 'audio', 'mic', 'record', 'podcast', 'بودكاست'],
+ 'video': ['فيديو', 'مقطع', 'مونتاج', 'تصوير', 'video', 'clip', 'film', 'reel'], 'lock': ['اشتراك', 'كلمة مرور', 'قفل', 'password', 'lock', 'subscription', 'خصوصي'],
+ 'circle-check': ['جاهز', 'نجاح', 'تحقق', 'done', 'ready', 'success', 'مضمون'], 'zap': ['سرعة', 'سريع', 'بسرعة', 'فور', 'طاقة', 'fast', 'speed', 'instant'],
+ 'settings': ['أتمتة', 'اتمتة', 'أداة', 'اداة', 'إعداد', 'اعداد', 'تحكم', 'tool', 'automat', 'settings'], 'lightbulb': ['فكرة', 'أفكار', 'افكار', 'ابتكار', 'idea', 'tip', 'نصيحة'],
+ 'chart-column': ['نمو', 'أرباح', 'ارباح', 'مبيعات', 'إحصائ', 'احصائ', 'بيانات', 'تحليل', 'growth', 'data', 'sales', 'analytics'], 'trending-up': ['زيادة', 'ارتفاع', 'تحسين', 'تطور', 'increase', 'boost'],
+ 'shield-check': ['أمان', 'امان', 'حماية', 'حماي', 'أمن', 'security', 'safe', 'protect'], 'globe': ['إنترنت', 'انترنت', 'موقع', 'عالم', 'web', 'online', 'global'],
+ 'cloud': ['سحابة', 'سحابي', 'cloud'], 'heart': ['صحة', 'حب', 'علاج', 'سعادة', 'health', 'love'], 'search': ['بحث', 'اكتشف', 'ابحث', 'search', 'find', 'discover'],
+ 'users': ['مستخدم', 'عملاء', 'جمهور', 'متابع', 'فريق', 'users', 'people', 'team', 'audience'], 'user': ['شخص', 'صانع', 'عميل', 'مبرمج', 'creator', 'person'],
+ 'star': ['أفضل', 'افضل', 'مميز', 'تقييم', 'best', 'top', 'premium'], 'rocket': ['إطلاق', 'اطلاق', 'ابدأ', 'انطلق', 'launch', 'start'], 'smartphone': ['هاتف', 'جوال', 'موبايل', 'تطبيق', 'phone', 'mobile', 'app'],
+ 'clock': ['وقت', 'ساعة', 'ساعات', 'دقيقة', 'time', 'hour', 'minute'], 'target': ['هدف', 'أهداف', 'استهداف', 'target', 'goal'], 'circle-dollar-sign': ['مال', 'دولار', 'سعر', 'ربح', 'دخل', 'money', 'price', 'income'],
+ 'shopping-cart': ['شراء', 'متجر', 'سلة', 'buy', 'shop', 'store'], 'gift': ['هدية', 'هدايا', 'عرض', 'مجان', 'gift', 'free', 'offer'], 'megaphone': ['إعلان', 'اعلان', 'تسويق', 'ترويج', 'ad ', 'marketing', 'promo'],
+ 'sparkles': ['سحر', 'ذكاء', 'احترافي', 'احترافية', 'ai ', 'magic', 'smart'], 'code': ['برمجة', 'كود', 'مبرمج', 'code', 'developer'], 'wifi': ['واي فاي', 'شبكة', 'اتصال', 'wifi', 'network'],
+ 'bell': ['تنبيه', 'إشعار', 'اشعار', 'alert', 'notification'], 'calendar': ['موعد', 'يوم', 'تاريخ', 'جدول', 'calendar', 'schedule'], 'mail': ['بريد', 'رسالة', 'email', 'mail'],
+ 'map-pin': ['موقع جغرافي', 'مكان', 'عنوان', 'location', 'place'], 'download': ['تحميل', 'نزّل', 'نزل', 'download'], 'upload': ['رفع', 'ارفع', 'upload'],
+ 'award': ['جائزة', 'إنجاز', 'انجاز', 'شهادة', 'award', 'achievement'], 'book-open': ['تعلم', 'دورة', 'شرح', 'كتاب', 'learn', 'course', 'guide'], 'graduation-cap': ['تعليم', 'طالب', 'جامعة', 'education', 'student'],
+ 'camera': ['صورة', 'كاميرا', 'photo', 'camera'], 'music': ['موسيقى', 'أغنية', 'music', 'song'], 'flame': ['ساخن', 'رائج', 'ترند', 'hot', 'trend'], 'leaf': ['طبيعة', 'طبيعي', 'عضوي', 'natural', 'eco'],
+ 'bot': ['روبوت', 'بوت', 'bot', 'robot'], 'database': ['قاعدة بيانات', 'تخزين', 'database', 'storage'], 'terminal': ['أمر', 'امر', 'طرفية', 'command', 'terminal'], 'percent': ['خصم', 'نسبة', 'بالمئة', 'discount', 'percent'],
+ 'pencil': ['اكتب', 'كتابة', 'نص', 'write', 'text'], 'file-text': ['ملف', 'تقرير', 'مستند', 'file', 'report', 'document'], 'image': ['صور', 'تصميم', 'design', 'image'],
+ 'repeat': ['تكرار', 'كل مرة', 'repeat', 'loop'], 'volume-2': ['نطق', 'سماع', 'يقرأ', 'speak', 'listen'], 'audio-lines': ['موجة', 'نبرة', 'wave', 'tone'], 'plane': ['سفر', 'رحلة', 'طيران', 'travel', 'flight'],
+ 'briefcase': ['عمل', 'شركة', 'وظيفة', 'business', 'work', 'job'], 'credit-card': ['دفع', 'بطاقة', 'اشتراكات', 'payment', 'card'], 'phone': ['اتصل', 'مكالمة', 'call'], 'share-2': ['مشاركة', 'شارك', 'انشر', 'share', 'publish'],
+ 'house': ['منزل', 'بيت', 'home', 'house'],
 }
-DEFAULT_ICONS = ['bolt', 'gear', 'bulb', 'chart', 'globe', 'star', 'user', 'search']
+DEFAULT_ICONS = ['sparkles', 'zap', 'target', 'rocket', 'lightbulb', 'star', 'settings', 'chart-column']
 STEP_W = ['أولا', 'أولاً', 'ثانيا', 'ثم', 'بعدها', 'خطوة', 'خطوات', 'first', 'then', 'step', 'next']
 CMP_W = ['بدل', 'مقابل', 'بدلا', 'بدلاً', 'قبل', 'بعد', 'أفضل من', 'instead', 'versus', ' vs ', 'unlike', 'without']
+OFFER_W = ['خصم', 'عرض', 'مجان', 'تخفيض', 'discount', 'sale', 'off', 'free']
 def icons_for(text, extra=()):
     t = norm(text).lower(); found = [k for k, ks in ICON_KEYS.items() if any(norm(w) in t for w in ks)]
     for d in list(extra) + DEFAULT_ICONS:
         if d not in found: found.append(d)
     return found[:4]
+def keywords(text):
+    t = norm(text); words = [w.strip('،,.:؟?!') for w in text.split()]; hits = []
+    for k, ks in ICON_KEYS.items():
+        for w in words:
+            if any(norm(x) in norm(w) for x in ks) and w not in hits: hits.append(w)
+    for w in words:
+        if re.search(r'\d', w) and w not in hits: hits.insert(0, w)
+    if not hits: hits = [max(words, key=len)] if words else []
+    return hits[:2]
 def num_in(text):
     t = text.translate(str.maketrans('٠١٢٣٤٥٦٧٨٩٫٬', '0123456789.,')); m = re.search(r'\d+(?:[.,]\d+)?', t)
     if not m: return None
@@ -100,15 +123,17 @@ def clauses(text):
     cs = [c.strip() for c in re.split(r'[،,:؛;؟?!.]+', text) if c.strip()]
     return [' '.join(c.split()[:5]) for c in cs]
 
-def pick_template(i, n, text, prev, cl):
-    t = text.lower()
+def pick_template(i, n, text, prev, cl, kind='explainer', used=()):
+    t = text.lower(); has_num = num_in(text) is not None
     if i == n - 1 and n > 1: return 'cta'
-    if num_in(text) is not None and 'stat' != prev: return 'stat'
-    if any(w in t for w in STEP_W) and len(cl) >= 2: return 'steps'
+    if i == 0: return 'hook'
+    if has_num and any(w in t for w in OFFER_W) and kind == 'ad': return 'offer'
+    if has_num and prev != 'stat': return 'stat'
+    if any(w in t for w in STEP_W) and len(cl) >= 2 and prev != 'steps': return 'steps'
     if any(w in t for w in CMP_W) and len(cl) >= 2 and prev != 'compare': return 'compare'
-    if i == 0: return 'hero_icon'
-    if len(cl) >= 3 and prev != 'list': return 'list'
-    cyc = ['flow', 'data_bars', 'hero_icon', 'list']; cyc = [c for c in cyc if c != prev]
+    if len(cl) >= 3 and prev not in ('grid', 'list'): return 'grid' if len(cl) in (3, 4) and kind != 'tutorial' else 'list'
+    pools = dict(explainer=['flow', 'chart', 'quote', 'grid', 'list'], ad=['quote', 'grid', 'chart', 'flow'], tutorial=['flow', 'list', 'chart', 'quote'])
+    cyc = [c for c in pools.get(kind, pools['explainer']) if c != prev and c not in used[-2:]] or ['flow']
     return cyc[i % len(cyc)]
 
 def sentences_from_asr(script_lines, asr_words, dur):
@@ -121,7 +146,7 @@ def sentences_from_asr(script_lines, asr_words, dur):
         sents.append(dict(text=line, start=ws[0]['s'], end=ws[-1]['e'], words=ws))
     return sents, cov, al
 
-def plan(audio, script_lines, theme='auto', topic='', brand='', fps=30, lang_hint=None, asr_words=None, sentence_bounds=None):
+def plan(audio, script_lines, theme='auto', topic='', brand='', fps=30, lang_hint=None, asr_words=None, sentence_bounds=None, kind='explainer'):
     dur = probe_duration(audio); n = len(script_lines); timing_source = 'silence-estimated (word timing approximate)'; asr_cov = None; al = None; sents = None
     if asr_words:
         sents, asr_cov, al = sentences_from_asr(script_lines, asr_words, dur)
@@ -144,15 +169,23 @@ def plan(audio, script_lines, theme='auto', topic='', brand='', fps=30, lang_hin
         for line, g in zip(script_lines, groups):
             words = line.split(); wl = words_timing(words, g)
             sents.append(dict(text=line, start=g[0][0], end=g[-1][1], words=wl))
-    th = pick(theme, topic or ' '.join(script_lines[:2])); scenes = []; prev = ''
+    th = pick(theme, topic or ' '.join(script_lines[:2])); scenes = []; prev = ''; used = []
     for i, s in enumerate(sents):
-        cl = clauses(s['text']); tpl = pick_template(i, n, s['text'], prev, cl); prev = tpl
+        cl = clauses(s['text'])
+        if ':' in s['text'] or '：' in s['text']:
+            tail = clauses(re.split(r'[:：]', s['text'], 1)[1])
+            if len(tail) >= 2: cl_list = tail
+            else: cl_list = cl
+        else: cl_list = cl
+        tpl = pick_template(i, n, s['text'], prev, cl_list, kind, used); prev = tpl; used.append(tpl)
+        if tpl in ('steps', 'list', 'grid'): cl = cl_list
         start = 0.0 if i == 0 else s['start']; end = dur if i == n - 1 else sents[i + 1]['start']
         seed = int(hashlib.md5((s['text'] + str(i)).encode()).hexdigest()[:6], 16) % 997 / 100
+        trans = (['whip', 'zoom', 'slide', 'flash'] if kind == 'ad' else ['slide', 'whip', 'zoom'])[i % (4 if kind == 'ad' else 3)]
         scenes.append(dict(start=round(start, 3), end=round(end, 3), template=tpl, tag=' '.join(s['text'].split()[:3]).strip('،,:؟?.!'),
-                           icons=icons_for(s['text'], [DEFAULT_ICONS[i % 8]]), clauses=cl, num=num_in(s['text']), seed=seed,
-                           transition=['slide', 'push', 'zoom'][i % 3], camera=['in', 'out', 'drift', 'tilt'][i % 4]))
-    return dict(meta=dict(duration=dur, fps=fps, theme=th, brand=brand, topic=topic, audio=audio, timing_source=timing_source, asr_coverage=asr_cov), scenes=scenes, sentences=sents, asr_alignment=al)
+                           icons=icons_for(s['text'], [DEFAULT_ICONS[i % 8]]), clauses=cl, text=s['text'], hl=keywords(s['text']), cta_text=cl[-1] if cl else '',
+                           num=num_in(s['text']), seed=seed, transition=trans, camera=['in', 'out', 'drift', 'tilt'][i % 4]))
+    return dict(meta=dict(duration=dur, fps=fps, theme=th, brand=brand, topic=topic, kind=kind, audio=audio, timing_source=timing_source, asr_coverage=asr_cov), scenes=scenes, sentences=sents, asr_alignment=al)
 
 def ts(x):
     ms = int(round(x * 1000)); h, ms = divmod(ms, 3600000); m, ms = divmod(ms, 60000); s, ms = divmod(ms, 1000)

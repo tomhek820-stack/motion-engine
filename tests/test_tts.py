@@ -1,12 +1,8 @@
-import os, sys, json, tempfile
-def _stub():
-    p = os.environ.get('FAKE_SHERPA')
-    if p and p not in sys.path: sys.path.insert(0, p)
+import os, sys, tempfile
 def test_speak_bounds_and_audio():
-    _stub()
-    if 'sherpa_onnx' not in sys.modules:
-        try: import sherpa_onnx  # noqa
-        except ImportError: return          # real library not installed: skip
+    p = os.environ.get('FAKE_SHERPA')
+    if not p: return            # runs only against a stub; never against the real library with dummy model files
+    sys.path.insert(0, p)
     from motion_engine import tts
     d = tempfile.mkdtemp(); md = os.path.join(d, 'm'); os.makedirs(md)
     for f in ('duration_predictor.int8.onnx', 'text_encoder.int8.onnx', 'vector_estimator.int8.onnx', 'vocoder.int8.onnx', 'tts.json', 'unicode_indexer.bin', 'voice.bin'): open(os.path.join(md, f), 'w').write('x')
