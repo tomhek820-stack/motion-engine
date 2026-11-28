@@ -9,6 +9,7 @@ from .templates2 import REGISTRY as T2
 
 REG = dict(LEGACY); REG.update(T2)
 _E = {}
+_WARNED = set()
 
 def setup(sb, scale=1.0):
     th = dict(sb['meta']['theme']); th.setdefault('bg_style', 'aurora'); K.set_theme(th); assets.setup_icons()
@@ -50,7 +51,11 @@ def _sub(f, T):
 def _scene(i, T, n, bgf):
     sc = _E['sb']['scenes'][i]; full = bgf.copy(); view = full[SY:SY + SH]
     x = dict(sc); x['brand'] = _E['sb']['meta'].get('brand', ''); x.setdefault('text', ''); x.setdefault('hl', [])
-    REG[sc['template']](view, max(0.0, T - sc['start']), sc['end'] - sc['start'], x); glowfx(full); return full
+    try: REG[sc['template']](view, max(0.0, T - sc['start']), sc['end'] - sc['start'], x)
+    except Exception as e:      # a template bug must not destroy a multi-minute render
+        k = (sc['template'], type(e).__name__)
+        if k not in _WARNED: _WARNED.add(k); print(f"WARNING: template '{sc['template']}' failed at t={T:.2f}s: {type(e).__name__}: {e}", flush=True)
+    glowfx(full); return full
 
 def _xf(img, s=1.0, tx=0, ty=0, rot=0.0):
     M = cv2.getRotationMatrix2D((540, 960), rot, s); M[0, 2] += tx; M[1, 2] += ty

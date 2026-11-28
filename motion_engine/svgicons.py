@@ -40,12 +40,12 @@ def path_polylines(d):
     def num():
         nonlocal i
         v = float(toks[i][1]); i += 1; return v
-    def flag():   # arc flags may be glued to following numbers ("0 0 1"), tokens regex already splits digits poorly in that case; handle '0'/'1'
+    def flag():   # SVG arc flags are single characters ('0'/'1') and may be glued to following digits, e.g. "0 011 1" or "01.5.5"
         nonlocal i
-        t = toks[i][1]
-        if len(t) > 1 and t[0] in '01' and '.' not in t[:2]:   # glued flag
-            toks[i] = (None, t[1:]); return int(t[0])
-        i += 1; return int(float(t))
+        t = toks[i][1]; f = int(t[0])
+        if len(t) > 1: toks[i] = (None, t[1:])
+        else: i += 1
+        return f
     while i < len(toks):
         if toks[i][0]: cmd = toks[i][0]; i += 1
         if cmd in 'Zz':
@@ -108,9 +108,13 @@ def _load(name):
         p = os.path.join(d, name + '.svg')
         if os.path.exists(p): return open(p, encoding='utf-8').read()
     return builtin_icons.ICONS.get(name)
+_warned = set()
 def get(name):
     if name not in _icons:
-        s = _load(name) or builtin_icons.ICONS['star']; _icons[name] = parse(s)
+        try: _icons[name] = parse(_load(name) or builtin_icons.ICONS['star'])
+        except Exception as e:      # never let one exotic icon crash a render
+            if name not in _warned: _warned.add(name); print(f"WARNING: icon '{name}' could not be parsed ({e}); using fallback")
+            _icons[name] = parse(builtin_icons.ICONS['star'])
     return _icons[name]
 
 _spr = {}

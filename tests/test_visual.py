@@ -25,3 +25,17 @@ def test_templates_draw_without_error():
             if tt >= 2.0: assert (full != before).any(), name
 def test_fx_masks():
     m = fx.rr_mask(200, 100, 30); assert m.shape == (100, 200) and m[50, 100] == 1.0 and m[0, 0] < .2
+
+def test_svg_glued_arc_flags():
+    # Lucide-style compact arcs: flags glued to the next number
+    def end(d): return svgicons.path_polylines(d)[0][0][-1]
+    assert end("M0 0a10 10 0 0110 10") == (10.0, 10.0)           # flags 0,1 then 10 10
+    ex, ey = end("M0 0a1 1 0 01.5.5"); assert abs(ex - .5) < 1e-9 and abs(ey - .5) < 1e-9   # flags 0,1 then .5 .5
+    ex, ey = end("M1 1a2 2 0 1 1 4 0"); assert abs(ex - 5) < 1e-9 and abs(ey - 1) < 1e-9
+    ex, ey = end("M5 5a3 3 0 00-3 3"); assert abs(ex - 2) < 1e-9 and abs(ey - 8) < 1e-9
+    assert len(svgicons.path_polylines("M2 2a1 1 0 0 1 2 0 1 1 0 0 1 2 0")[0][0]) > 30   # implicit repeated arc
+def test_bad_icon_never_crashes():
+    svgicons._icons.pop('zz-bad', None); svgicons._load_orig = svgicons._load
+    svgicons._load = lambda n: '<svg><path d="M1 1a"/></svg>' if n == 'zz-bad' else svgicons._load_orig(n)
+    try: assert svgicons.sprite('zz-bad', 32).shape == (32, 32, 4)
+    finally: svgicons._load = svgicons._load_orig
