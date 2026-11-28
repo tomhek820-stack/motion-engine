@@ -55,7 +55,7 @@ def _scene(i, T, n, bgf):
     except Exception as e:      # a template bug must not destroy a multi-minute render
         k = (sc['template'], type(e).__name__)
         if k not in _WARNED: _WARNED.add(k); print(f"WARNING: template '{sc['template']}' failed at t={T:.2f}s: {type(e).__name__}: {e}", flush=True)
-    glowfx(full); return full
+    glowfx(view); return full
 
 def _xf(img, s=1.0, tx=0, ty=0, rot=0.0):
     M = cv2.getRotationMatrix2D((540, 960), rot, s); M[0, 2] += tx; M[1, 2] += ty
@@ -92,21 +92,27 @@ def frame_at(n):
     return f
 
 def _work(n): return frame_at(n).tobytes()
+def _init_worker(): cv2.setNumThreads(1)
 
 def render(sb, audio, out, scale=1.0, jobs=1, frames=None, crf=18, preset='medium'):
+    import time
     setup(sb, scale); E = _E; fps = E['fps']
     if frames:
         for t in frames: cv2.imwrite(f"{out}_t{t:06.2f}.png", cv2.cvtColor(frame_at(int(t * fps)), cv2.COLOR_RGB2BGR))
         return
+    stride = 2 if scale < 1.0 else 1          # preview: render every 2nd frame (15fps), encoder duplicates to 30fps
     w, h = int(W * scale) // 2 * 2, int(H * scale) // 2 * 2
-    cmd = ['ffmpeg', '-y', '-loglevel', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{w}x{h}', '-r', str(fps), '-i', '-', '-i', audio, '-map', '0:v', '-map', '1:a',
-           '-c:v', 'libx264', '-preset', preset, '-crf', str(crf), '-pix_fmt', 'yuv420p', '-colorspace', 'bt709', '-r', str(fps), '-c:a', 'aac', '-b:a', '256k', '-movflags', '+faststart', '-t', f"{E['nf'] / fps:.4f}", out]
-    pool = mp.get_context('fork').Pool(jobs) if jobs > 1 else None
-    p = subprocess.Popen(cmd, stdin=subprocess.PIPE)
-    it = pool.imap(_work, range(E['nf']), chunksize=3) if pool else (_work(n) for n in range(E['nf']))
-    for n, b in enumerate(it):
+    cmd = ['ffmpeg', '-y', '-loglevel', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{w}x{h}', '-r', str(fps / stride), '-i', '-', '-i', audio, '-map', '0:v', '-map', '1:a',
+           '-c:v', 'libx264', '-preset', preset if stride == 1 else 'veryfast', '-crf', str(crf), '-pix_fmt', 'yuv420p', '-colorspace', 'bt709', '-r', str(fps), '-c:a', 'aac', '-b:a', '256k', '-movflags', '+faststart', '-t', f"{E['nf'] / fps:.4f}", out]
+    idx = range(0, E['nf'], stride)
+    pool = mp.get_context('fork').Pool(jobs, initializer=_init_worker) if jobs > 1 else None
+    p = subprocess.Popen(cmd, stdin=subprocess.PIPE); t0 = time.time()
+    it = pool.imap(_work, idx, chunksize=2) if pool else (_work(n) for n in idx)
+    total = len(idx)
+    for k, b in enumerate(it):
         p.stdin.write(b)
-        if n % 100 == 0: print(f"frame {n}/{E['nf']}", flush=True)
+        if k % 50 == 0 and k:
+            el = time.time() - t0; print(f"frame {k}/{total}  elapsed {el:.0f}s  ETA {el / k * (total - k):.0f}s", flush=True)
     p.stdin.close(); rc = p.wait()
     if pool: pool.close(); pool.join()
     if rc: raise SystemExit(f"ffmpeg failed rc={rc}")

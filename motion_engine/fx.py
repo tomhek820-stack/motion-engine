@@ -25,31 +25,47 @@ def rr_mask(w, h, r, inset=0):
 def circle_mask(d):
     return rr_mask(d, d, d // 2)
 
+_gc = {}
 def lin_grad(h, w, c1, c2, angle=90.0):
-    """Linear gradient. angle 90 = top->bottom, 0 = left->right."""
+    """Linear gradient (cached; callers must not modify the result). angle 90 = top->bottom, 0 = left->right."""
+    k = (h, w, tuple(c1), tuple(c2), round(angle, 1))
+    if k not in _gc:
+        if len(_gc) > 400: _gc.clear()
+        _gc[k] = _lin_grad(h, w, c1, c2, angle)
+    return _gc[k]
+def _lin_grad(h, w, c1, c2, angle=90.0):
     a = np.deg2rad(angle); yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
     t = (xx / max(1, w - 1) * np.cos(a) + yy / max(1, h - 1) * np.sin(a)); t = (t - t.min()) / max(1e-6, t.max() - t.min())
     return (np.array(c1, np.float32)[None, None] * (1 - t[..., None]) + np.array(c2, np.float32)[None, None] * t[..., None]).astype(np.uint8)
 
+_BL = getattr(cv2, 'blendLinear', None)
 def paste(dst, src, mask, x, y, alpha=1.0):
     """Blend `src` (HxWx3 uint8 or colour tuple) onto dst at (x,y) through float mask (HxW)."""
     h, w = mask.shape; X0, Y0 = max(0, x), max(0, y); X1, Y1 = min(dst.shape[1], x + w), min(dst.shape[0], y + h)
     if X0 >= X1 or Y0 >= Y1 or alpha <= 0: return
-    m = mask[Y0 - y:Y1 - y, X0 - x:X1 - x, None] * alpha; roi = dst[Y0:Y1, X0:X1].astype(np.float32)
-    s = np.array(src, np.float32)[None, None] if not isinstance(src, np.ndarray) else src[Y0 - y:Y1 - y, X0 - x:X1 - x].astype(np.float32)
-    dst[Y0:Y1, X0:X1] = (roi * (1 - m) + s * m).astype(np.uint8)
+    m = mask[Y0 - y:Y1 - y, X0 - x:X1 - x]
+    if alpha != 1.0: m = m * np.float32(alpha)
+    roi = dst[Y0:Y1, X0:X1]
+    if isinstance(src, np.ndarray): sv = np.ascontiguousarray(src[Y0 - y:Y1 - y, X0 - x:X1 - x])
+    else: sv = np.empty(roi.shape, np.uint8); sv[:] = np.array(src, np.uint8)
+    if _BL is not None:
+        m = np.ascontiguousarray(m, dtype=np.float32); dst[Y0:Y1, X0:X1] = _BL(np.ascontiguousarray(roi), sv, 1.0 - m, m)
+    else:
+        mm = m[..., None]; dst[Y0:Y1, X0:X1] = (roi.astype(np.float32) * (1 - mm) + sv.astype(np.float32) * mm).astype(np.uint8)
 
 _shc = {}
 def shadow(dst, x, y, w, h, r, blur=26, dy=14, alpha=.55, color=(0, 0, 0), grow=0):
     if w < 2 or h < 2: return
     k = (w, h, r, blur, grow); pad = blur * 3
     if k not in _shc:
-        if len(_shc) > 40: _shc.clear()
+        if len(_shc) > 60: _shc.clear()
         m = np.zeros((h + 2 * pad, w + 2 * pad), np.float32); m[pad:pad + h, pad:pad + w] = rr_mask(w, h, r)
         if grow: m = cv2.dilate(m, np.ones((grow, grow), np.uint8))
         sm = cv2.resize(m, (m.shape[1] // 4 + 1, m.shape[0] // 4 + 1), interpolation=cv2.INTER_AREA)
-        sm = cv2.GaussianBlur(sm, (0, 0), blur / 8); _shc[k] = cv2.resize(sm, (m.shape[1], m.shape[0]), interpolation=cv2.INTER_LINEAR)
-    paste(dst, color, _shc[k], x - pad, y - pad + dy, alpha)
+        sm = cv2.GaussianBlur(sm, (0, 0), blur / 8); m = cv2.resize(sm, (m.shape[1], m.shape[0]), interpolation=cv2.INTER_LINEAR)
+        ys, xs = np.where(m > .012); y0, y1, x0, x1 = (ys.min(), ys.max() + 1, xs.min(), xs.max() + 1) if len(ys) else (0, 1, 0, 1)
+        _shc[k] = (np.ascontiguousarray(m[y0:y1, x0:x1]), x0, y0)
+    m, ox, oy = _shc[k]; paste(dst, color, m, x - pad + ox, y - pad + oy + dy, alpha)
 
 def fill_rr(dst, x, y, w, h, r, src, alpha=1.0):
     if w < 2 or h < 2: return
@@ -96,18 +112,21 @@ def ring(dst, cx, cy, d, width, color, alpha=1.0):
     x, y = int(cx - d / 2), int(cy - d / 2)
     paste(dst, color, np.clip(circle_mask(d) - rr_mask(d, d, d // 2, inset=width), 0, 1), x, y, alpha)
 
-_grain = {}
-def grain(img, frame, amt=4):
-    if frame not in _grain:
-        if len(_grain) > 8: _grain.clear()
-        rng = np.random.default_rng(frame); _grain[frame] = rng.integers(-amt, amt + 1, (img.shape[0] // 2, img.shape[1] // 2), dtype=np.int16)
-    g = cv2.resize(_grain[frame].astype(np.float32), (img.shape[1], img.shape[0]), interpolation=cv2.INTER_NEAREST)
-    img[:] = np.clip(img.astype(np.int16) + g[..., None].astype(np.int16), 0, 255).astype(np.uint8)
+_gbank = {}
+def grain(img, frame, amt=3):
+    k = img.shape
+    if k not in _gbank:
+        rng = np.random.default_rng(7); bank = []
+        for _ in range(4):
+            g = rng.integers(-amt, amt + 1, (k[0] // 2, k[1] // 2)).astype(np.int16); g = cv2.resize(g.astype(np.float32), (k[1], k[0]), interpolation=cv2.INTER_NEAREST)
+            pos = np.repeat(np.clip(g, 0, 255).astype(np.uint8)[..., None], 3, 2); neg = np.repeat(np.clip(-g, 0, 255).astype(np.uint8)[..., None], 3, 2); bank.append((pos, neg))
+        _gbank[k] = bank
+    pos, neg = _gbank[k][frame % 4]; cv2.add(img, pos, img); cv2.subtract(img, neg, img)
 
 _vig = {}
 def vignette(img, strength=.35):
     k = img.shape
     if k not in _vig:
         yy, xx = np.mgrid[0:k[0], 0:k[1]].astype(np.float32); d = np.sqrt(((xx - k[1] / 2) / (k[1] * .75)) ** 2 + ((yy - k[0] / 2) / (k[0] * .62)) ** 2)
-        _vig[k] = (1 - strength * np.clip(d, 0, 1.2) ** 2)[..., None]
-    img[:] = (img.astype(np.float32) * _vig[k]).astype(np.uint8)
+        _vig[k] = np.repeat((255 * (1 - strength * np.clip(d, 0, 1.2) ** 2)).clip(0, 255).astype(np.uint8)[..., None], 3, 2)
+    cv2.multiply(img, _vig[k], img, scale=1 / 255.0)
