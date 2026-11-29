@@ -5,3 +5,5 @@ __pycache__/
 projects/demo/audio.mp3
 smoke_audio.mp3
 projects/*/audio.mp3
+projects/*/rec.mp4
+out*/

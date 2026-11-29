@@ -92,7 +92,9 @@ def listing(c, t, d, x):
         if ck > 0: icon(c, 'circle-check', 160 - off, y0 + 110, 76 * clamp(ck, 0, 1.1), a, min(1, ck), 2.2)
 
 def flow(c, t, d, x):
-    a, a2 = C('accent'), C('accent2'); n = max(3, min(4, len(x['icons']))); pts = [(330 if i % 2 == 0 else 750, int(130 + i * (840 / (n - 1)))) for i in range(n)]
+    a, a2 = C('accent'), C('accent2'); labels = x.get('nodes') or []; n = len(labels) if labels else max(3, min(4, len(x['icons'])))
+    n = max(2, min(5, n)); pts = [(330 if i % 2 == 0 else 750, int(150 + i * (830 / (n - 1)))) for i in range(n)]; r = 105 if n <= 3 else (88 if n == 4 else 76)
+    icons = [ (__import__('motion_engine.planner', fromlist=['x']).icons_for(labels[i], [x['icons'][i % len(x['icons'])]])[0] if labels else _ic(x, i)) for i in range(n) ]
     for i in range(n - 1):
         k = eo(seg(t, .4 + i * .45, .95 + i * .45)); p0, p1 = pts[i], pts[i + 1]; L = math.hypot(p1[0] - p0[0], p1[1] - p0[1]); m = int(L / 26 * k)
         for j in range(m): u = j / max(1, L / 26); cv2.circle(c, (int(p0[0] + (p1[0] - p0[0]) * u), int(p0[1] + (p1[1] - p0[1]) * u)), 5, mix(a2, a, u), -1, AA)
@@ -100,22 +102,31 @@ def flow(c, t, d, x):
             u = (t * .7 * C('motion') + i * .3) % 1; px, py = int(p0[0] + (p1[0] - p0[0]) * u), int(p0[1] + (p1[1] - p0[1]) * u); fx.disc(c, px, py, 26, a, a2, glow=26)
     for i, p in enumerate(pts):
         k = _s(t, i, .45, .8, .2)
-        if k > 0: fx.glass(c, p[0] - 105, p[1] - 105, 210, 210, 105, accent=a if i % 2 == 0 else a2, alpha=.45); icon(c, _ic(x, i), p[0], p[1], 100 * clamp(k, 0, 1.1), a if i % 2 == 0 else WH, 1, 2.0)
+        if k > 0:
+            fx.glass(c, p[0] - r, p[1] - r, 2 * r, 2 * r, r, accent=a if i % 2 == 0 else a2, alpha=.45); icon(c, icons[i], p[0], p[1], r * .95 * clamp(k, 0, 1.1), a if i % 2 == 0 else WH, 1, 2.0)
+            if labels:
+                lx = p[0] + (r + 190 if p[0] < 540 else -(r + 190)); kk = eo(seg(t, .6 + i * .45, 1.1 + i * .45))
+                if kk > 0: fx.glass(c, lx - 180, p[1] - 38 + int((1 - kk) * 20), 360, 76, 38, accent=a2, alpha=.5, shade=False, blur=12); fit_label(c, labels[i], lx, p[1] + int((1 - kk) * 20), 38, 330, WH, kk, 'black')
 
 def chart(c, t, d, x):
     a, a2 = C('accent'), C('accent2'); k = _p(t, 0, dur=.6); fx.glass(c, 60, 100 + int((1 - k) * 80), 960, 840, 50, accent=a2, alpha=.5)
-    base = 860; vals = [.35, .52, .44, .7, .62, .9, 1.0]
+    data = x.get('bars') or []; labeled = bool(data); vals = [v for _, v in data] if data else [.35, .52, .44, .7, .62, .9, 1.0]; mx = max(vals) or 1
+    nb = len(vals); gap = 960 // (nb + 1); bw = min(96, int(gap * .62)); base = 840 if labeled else 860; H0 = 520 if labeled else 560
     for i, v in enumerate(vals):
-        h = 560 * v * _p(t, i, .1, .85, .3) * (1 + .02 * math.sin(t * 2 + i)); xx = 120 + i * 120
-        if h > 2: fx.gradient_rr(c, xx, int(base - h), 76, int(h), 24, a2, a, 90, 1, 0)
+        h = H0 * (v / mx) * _p(t, i, .1, .85, .3) * (1 + .02 * math.sin(t * 2 + i)); xx = 60 + gap * (i + 1) - bw // 2
+        if h > 2: fx.gradient_rr(c, xx, int(base - h), bw, int(h), 24, a2, a, 90, 1, 0)
+        if labeled and h > 20:
+            val = v * _p(t, i, .1, .85, .3); txt = f"{val:,.0f}" if float(v).is_integer() else f"{val:,.1f}"; blit(c, sprite(txt, 38, WH, 0, 'black'), xx + bw / 2, base - h - 34)
+            fit_label(c, data[i][0], xx + bw / 2, base + 46, 30, gap - 6, mix(C('panel'), WH, .8), 1, 'bold')
     cv2.line(c, (100, base + 6), (980, base + 6), mix(C('panel'), WH, .3), 3, AA)
-    pts = [(int(158 + i * 120), int(base - 560 * v - 60)) for i, v in enumerate(vals)]; up = eo(seg(t, .9, 2.2)); m = 1 + up * (len(pts) - 1); mi = int(m)
-    for i in range(min(mi, len(pts) - 1)): cv2.line(c, pts[i], pts[i + 1], WH, 6, AA)
-    if mi < len(pts) - 1:
-        f = m - mi; p0, p1 = pts[mi], pts[mi + 1]; cv2.line(c, p0, (int(p0[0] + (p1[0] - p0[0]) * f), int(p0[1] + (p1[1] - p0[1]) * f)), WH, 6, AA)
-    for p in pts[:min(len(pts), mi + 1)]: fx.disc(c, p[0], p[1], 26, WH, None)
-    chip = _s(t, 0, base=1.2, dur=.8)
-    if chip > 0: fx.glass(c, 640, 120, 330, 110, 55, accent=a, alpha=.5); icon(c, 'trending-up', 710, 175, 60 * clamp(chip, 0, 1.1), a, 1, 2.3); pill(c, 770, 163, int(150 * eo(seg(t, 1.4, 2.0))), 22, a, a2)
+    if not labeled:
+        pts = [(int(60 + gap * (i + 1)), int(base - H0 * (v / mx) - 60)) for i, v in enumerate(vals)]; up = eo(seg(t, .9, 2.2)); m = 1 + up * (len(pts) - 1); mi = int(m)
+        for i in range(min(mi, len(pts) - 1)): cv2.line(c, pts[i], pts[i + 1], WH, 6, AA)
+        if mi < len(pts) - 1:
+            f = m - mi; p0, p1 = pts[mi], pts[mi + 1]; cv2.line(c, p0, (int(p0[0] + (p1[0] - p0[0]) * f), int(p0[1] + (p1[1] - p0[1]) * f)), WH, 6, AA)
+        for p in pts[:min(len(pts), mi + 1)]: fx.disc(c, p[0], p[1], 26, WH, None)
+        chip = _s(t, 0, base=1.2, dur=.8)
+        if chip > 0: fx.glass(c, 640, 120, 330, 110, 55, accent=a, alpha=.5); icon(c, 'trending-up', 710, 175, 60 * clamp(chip, 0, 1.1), a, 1, 2.3); pill(c, 770, 163, int(150 * eo(seg(t, 1.4, 2.0))), 22, a, a2)
 
 def quote(c, t, d, x):
     a, a2 = C('accent'), C('accent2'); k = _p(t, 0, dur=.7); fx.glass(c, 60, 140 + int((1 - k) * 60), 960, 760, 56, accent=a, alpha=.5)

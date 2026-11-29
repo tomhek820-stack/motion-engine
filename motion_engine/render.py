@@ -6,14 +6,22 @@ from .core import *
 from . import backgrounds, fx, svgicons, assets
 from .templates import REGISTRY as LEGACY
 from .templates2 import REGISTRY as T2
+from .templates3 import REGISTRY as T3
 
-REG = dict(LEGACY); REG.update(T2)
+REG = dict(LEGACY); REG.update(T2); REG.update(T3)
 _E = {}
 _WARNED = set()
 
 def setup(sb, scale=1.0):
     th = dict(sb['meta']['theme']); th.setdefault('bg_style', 'aurora'); K.set_theme(th); assets.setup_icons()
     E = _E; E.update(sb=sb, scale=scale, fps=sb['meta']['fps'], dur=sb['meta']['duration']); E['nf'] = int(math.ceil(E['dur'] * E['fps'])); E['starts'] = [s['start'] for s in sb['scenes']]
+    bk = sb['meta'].get('brand_kit') or {}; E['logo'] = None; E['handle'] = bk.get('handle')
+    if bk.get('font'): K.set_font(bk['font'])
+    if bk.get('logo'):
+        try:
+            lg = cv2.imread(bk['logo'], cv2.IMREAD_UNCHANGED); lg = cv2.cvtColor(lg, cv2.COLOR_BGRA2RGBA) if lg.shape[2] == 4 else cv2.cvtColor(np.dstack([lg, np.full(lg.shape[:2], 255, np.uint8)]), cv2.COLOR_BGRA2RGBA)
+            k = 52 / lg.shape[0]; E['logo'] = cv2.resize(lg, (max(2, int(lg.shape[1] * k)), 52), interpolation=cv2.INTER_AREA)
+        except Exception as e: print("WARNING: logo could not be loaded:", e)
     E['lay'] = []
     for s in sb['sentences']:
         words = s['words']; sp = [(sprite(w['w'], 58, WH, 3, 'bold'), sprite(w['w'], 58, C('accent'), 3, 'black'), sprite(w['w'], 58, (170, 180, 196), 3, 'bold')) for w in words]
@@ -77,13 +85,18 @@ def frame_at(n):
         else: img = cv2.addWeighted(img, k, _xf(old, 1, 0, -int(k * 90)), 1 - k, 0)
     f = img; ta = ease(seg(T, a0, a0 + .4)); brand = sb['meta'].get('brand', '')
     if brand:
-        bs = sprite(brand, 40, WH, 0, 'black'); bw, bh = bs.shape[1] + 90, 78; bx = 540 - bw // 2
-        fx.glass(f, bx, 58, bw, bh, 39, accent=C('accent'), alpha=.45, blur=14); fx.disc(f, bx + 40, 58 + bh // 2, 20, C('accent'), C('accent2'), glow=18); blit(f, bs, bx + 52 + bs.shape[1] / 2, 58 + bh // 2)
+        bs = sprite(brand, 40, WH, 0, 'black'); lg = E['logo']; lw = lg.shape[1] + 14 if lg is not None else 40
+        bw, bh = bs.shape[1] + 50 + lw, 78; bx = 540 - bw // 2
+        fx.glass(f, bx, 58, bw, bh, 39, accent=C('accent'), alpha=.45, blur=14)
+        if lg is not None: blit(f, lg, bx + 28 + lg.shape[1] / 2, 58 + bh // 2)
+        else: fx.disc(f, bx + 40, 58 + bh // 2, 20, C('accent'), C('accent2'), glow=18)
+        blit(f, bs, bx + 28 + lw + bs.shape[1] / 2, 58 + bh // 2)
     tag = sc.get('tag', '')
     if tag:
         sp = sprite(tag, 38, C('accent'), 0, 'bold'); h, w = sp.shape[:2]; bw, bh = w + 70, h + 26
         fx.paste(f, mix(C('panel'), (0, 0, 0), .25), fx.rr_mask(bw, bh, bh // 2), 540 - bw // 2, 168, .75 * ta); fx.stroke_rr(f, 540 - bw // 2, 168, bw, bh, bh // 2, C('accent'), 2, ta); blit(f, sp, 540, 168 + bh // 2, ta)
     _sub(f, T)
+    if E['handle']: blit(f, sprite(E['handle'], 32, (200, 212, 228), 0, 'medium'), 540, 1790, .8)
     bw = 960; fx.paste(f, mix(C('bg'), WH, .12), fx.rr_mask(bw, 8, 4), 60, 1722, 1); w = int(bw * T / E['dur'])
     if w > 8: fx.gradient_rr(f, 60, 1722, w, 8, 4, C('accent2'), C('accent'), 0, 1, 0)
     if T > E['dur'] - .4:

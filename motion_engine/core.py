@@ -35,8 +35,17 @@ CACHE = os.path.join(os.path.expanduser("~"), ".cache", "motion_engine")
 _FONTS = {}
 _WEIGHT_FILES = {'black': ['Tajawal-ExtraBold.ttf', 'Almarai-ExtraBold.ttf', 'Tajawal-Bold.ttf'],
                  'bold': ['Tajawal-Bold.ttf', 'Almarai-Bold.ttf'], 'medium': ['Tajawal-Medium.ttf', 'Tajawal-Bold.ttf']}
+def set_font(path):
+    for k in ('black', 'bold', 'medium'): _FONTS[k] = path
+
 def find_font(weight='bold'):
     if weight in _FONTS: return _FONTS[weight]
+    if weight == 'mono':
+        for p in [os.environ.get('MOTION_MONO', ''), '/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf', '/usr/share/fonts/dejavu/DejaVuSansMono-Bold.ttf',
+                  '/data/data/com.termux/files/usr/share/fonts/TTF/DejaVuSansMono-Bold.ttf', '/data/data/com.termux/files/usr/share/fonts/dejavu/DejaVuSansMono-Bold.ttf',
+                  '/system/fonts/DroidSansMono.ttf', '/system/fonts/RobotoMono-Regular.ttf'] + sorted(glob.glob('/usr/share/fonts/**/*Mono*Bold*.ttf', recursive=True)) + sorted(glob.glob('/data/data/com.termux/files/usr/share/fonts/**/*Mono*.ttf', recursive=True)):
+            if p and os.path.exists(p): _FONTS['mono'] = p; return p
+        return find_font('bold')
     cands = [os.environ.get('MOTION_FONT', '')] if os.environ.get('MOTION_FONT') else []
     for fn in _WEIGHT_FILES.get(weight, []): cands.append(os.path.join(CACHE, 'fonts', fn))
     cands += ['/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf', '/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf',

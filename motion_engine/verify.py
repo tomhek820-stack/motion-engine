@@ -5,7 +5,12 @@ def _probe(path):
     return json.loads(o)['streams']
 def _pcm(path, sr=24000):
     return np.frombuffer(subprocess.check_output(['ffmpeg', '-v', 'error', '-i', path, '-vn', '-ac', '1', '-ar', str(sr), '-f', 'f32le', '-']), np.float32)
-def verify(video, audio, scale=1.0, fps=30):
+def _lufs(video):
+    o = subprocess.run(['ffmpeg', '-hide_banner', '-i', video, '-af', 'ebur128=peak=true', '-f', 'null', '-'], stderr=subprocess.PIPE, text=True).stderr
+    m = re.findall(r'I:\s+(-?[\d.]+) LUFS', o); p = re.findall(r'Peak:\s+(-?[\d.]+) dBFS', o)
+    return (float(m[-1]) if m else None), (float(p[-1]) if p else None)
+
+def verify(video, audio, scale=1.0, fps=30, mixed=False):
     rep, ok = [], True
     def chk(name, cond, detail=''):
         nonlocal ok; ok &= bool(cond); rep.append(f"[{'PASS' if cond else 'FAIL'}] {name} {detail}")
@@ -18,7 +23,9 @@ def verify(video, audio, scale=1.0, fps=30):
     vd = float(v['duration']); chk('duration vs audio', abs(vd - ad) <= 1.5 / fps + .03, f"video {vd:.3f}s audio {ad:.3f}s")
     x, y = _pcm(audio), _pcm(video); n = min(len(x), len(y)); x, y = x[:n], y[:n]
     if n > 0 and x.std() > 0 and y.std() > 0:
-        c = float(np.corrcoef(x, y)[0, 1]); chk('audio correlation >= 0.99', c >= .99, f"{c:.5f}")
+        c = float(np.corrcoef(x, y)[0, 1]); thr = .85 if mixed else .99; chk(f'voice preserved (correlation >= {thr})', c >= thr, f"{c:.5f}")
+    if mixed:
+        li, pk = _lufs(video); chk('loudness -18..-14 LUFS', li is not None and -18 <= li <= -14, f"{li} LUFS, peak {pk} dBFS")
     bl = subprocess.run(['ffmpeg', '-hide_banner', '-i', video, '-vf', 'blackdetect=d=0.3:pix_th=0.04', '-an', '-f', 'null', '-'], stderr=subprocess.PIPE, text=True).stderr
     chk('no black frames', 'black_start' not in bl)
     fz = subprocess.run(['ffmpeg', '-hide_banner', '-i', video, '-vf', 'freezedetect=n=-60dB:d=0.6', '-an', '-f', 'null', '-'], stderr=subprocess.PIPE, text=True).stderr

@@ -1,5 +1,5 @@
 """Audio timing + script -> storyboard. No LLM, no network."""
-import re, json, subprocess, hashlib
+import re, json, os, subprocess, hashlib
 from .themes import pick
 
 AR_DIAC = re.compile(r'[\u064B-\u0652\u0670\u0640]')
@@ -146,7 +146,7 @@ def sentences_from_asr(script_lines, asr_words, dur):
         sents.append(dict(text=line, start=ws[0]['s'], end=ws[-1]['e'], words=ws))
     return sents, cov, al
 
-def plan(audio, script_lines, theme='auto', topic='', brand='', fps=30, lang_hint=None, asr_words=None, sentence_bounds=None, kind='explainer'):
+def plan(audio, script_lines, theme='auto', topic='', brand='', fps=30, lang_hint=None, asr_words=None, sentence_bounds=None, kind='explainer', opts=None, base_dir='.', brand_kit=None):
     dur = probe_duration(audio); n = len(script_lines); timing_source = 'silence-estimated (word timing approximate)'; asr_cov = None; al = None; sents = None
     if asr_words:
         sents, asr_cov, al = sentences_from_asr(script_lines, asr_words, dur)
@@ -185,7 +185,31 @@ def plan(audio, script_lines, theme='auto', topic='', brand='', fps=30, lang_hin
         scenes.append(dict(start=round(start, 3), end=round(end, 3), template=tpl, tag=' '.join(s['text'].split()[:3]).strip('،,:؟?.!'),
                            icons=icons_for(s['text'], [DEFAULT_ICONS[i % 8]]), clauses=cl, text=s['text'], hl=keywords(s['text']), cta_text=cl[-1] if cl else '',
                            num=num_in(s['text']), seed=seed, transition=trans, camera=['in', 'out', 'drift', 'tilt'][i % 4]))
-    return dict(meta=dict(duration=dur, fps=fps, theme=th, brand=brand, topic=topic, kind=kind, audio=audio, timing_source=timing_source, asr_coverage=asr_cov), scenes=scenes, sentences=sents, asr_alignment=al)
+    for i, sc in enumerate(scenes):
+        o = (opts[i] if opts and i < len(opts) else []) or []; term = []
+        for k, v in o:
+            if k == 'template': sc['template'] = v
+            elif k == 'media': sc['media'] = v if os.path.isabs(v) else os.path.abspath(os.path.join(base_dir, v))
+            elif k == 'frame': sc['frame'] = v
+            elif k == 'zoom': sc['zoom'] = tuple(float(z) for z in v.split(','))
+            elif k == 'callout': sc['callout'] = tuple(float(z) for z in v.split(','))
+            elif k == 'caption': sc['caption'] = v
+            elif k in ('cmd', 'out'): term.append((k, v))
+            elif k == 'flow': sc['nodes'] = [z.strip() for z in v.split('>') if z.strip()]
+            elif k == 'chart': sc['bars'] = [(z.split(':')[0].strip(), float(z.split(':')[1])) for z in v.split(',') if ':' in z]
+            elif k == 'icons': sc['icons'] = [z.strip() for z in v.split(',') if z.strip()]
+            elif k in ('tag', 'transition', 'camera'): sc[k] = v
+            elif k == 'num': sc['num'] = float(v)
+        if term: sc['term'] = term
+        if 'template' not in dict(o):
+            if sc.get('media'): sc['template'] = 'media'
+            elif term: sc['template'] = 'terminal'
+            elif sc.get('nodes'): sc['template'] = 'flow'
+            elif sc.get('bars'): sc['template'] = 'chart'
+    th = dict(th)
+    if brand_kit:
+        th.update({k: v for k, v in (brand_kit.get('colors') or {}).items()}); brand = brand_kit.get('name') or brand
+    return dict(meta=dict(theme_name=theme, brand_kit=brand_kit, duration=dur, fps=fps, theme=th, brand=brand, topic=topic, kind=kind, audio=audio, timing_source=timing_source, asr_coverage=asr_cov), scenes=scenes, sentences=sents, asr_alignment=al)
 
 def ts(x):
     ms = int(round(x * 1000)); h, ms = divmod(ms, 3600000); m, ms = divmod(ms, 60000); s, ms = divmod(ms, 1000)

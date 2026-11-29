@@ -78,14 +78,23 @@ def prepare(display, lex=None):
     if s and s[-1] not in '.؟!?،': s += '.'
     return s, notes
 
+def parse_opts(s):
+    """'k=v ## k=v' -> ordered list of (key, value)."""
+    out = []
+    for part in s.split(' ## '):
+        if '=' in part: k, v = part.split('=', 1); out.append((k.strip().lower(), v.strip()))
+    return out
+
 def parse_script(lines, lex=None):
-    """-> list of dict(display, speech, auto, notes)."""
+    """Line grammar:  display [|| speech] [@@ key=value ## key=value ...]  -> list of dict(display, speech, auto, notes, opts)."""
     out = []
     for ln in lines:
+        opts = []
+        if '@@' in ln: ln, o = ln.split('@@', 1); opts = parse_opts(o.strip())
         if '||' in ln:
-            d, sp = [x.strip() for x in ln.split('||', 1)]; out.append(dict(display=d, speech=sp, auto=False, notes=[]))
+            d, sp = [x.strip() for x in ln.split('||', 1)]; out.append(dict(display=d, speech=sp, auto=False, notes=[], opts=opts))
         else:
-            sp, notes = prepare(ln, lex); out.append(dict(display=ln.strip(), speech=sp, auto=True, notes=notes))
+            sp, notes = prepare(ln.strip(), lex); out.append(dict(display=ln.strip(), speech=sp, auto=True, notes=notes, opts=opts))
     return out
 
 def report(items):
