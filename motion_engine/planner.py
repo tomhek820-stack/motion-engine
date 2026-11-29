@@ -11,7 +11,7 @@ def probe_duration(path):
     return float(out.decode().strip())
 
 def silences(path, noise=-35, d=0.18):
-    p = subprocess.run(['ffmpeg', '-hide_banner', '-i', path, '-af', f'silencedetect=noise={noise}dB:d={d}', '-f', 'null', '-'],
+    p = subprocess.run(['ffmpeg', '-nostdin', '-hide_banner', '-i', path, '-af', f'silencedetect=noise={noise}dB:d={d}', '-f', 'null', '-'],
                        stderr=subprocess.PIPE, text=True)
     st, res = None, []
     for ln in p.stderr.splitlines():

@@ -11,5 +11,5 @@ for si, chunks in enumerate(SENTS):
         env = np.minimum(1, np.minimum(t, d - t) / .03); out.append(sig * env); out.append(np.zeros(int((.32 if ci < len(chunks) - 1 else 1.0) * SR)))
 a = np.concatenate(out); pcm = (np.clip(a, -1, 1) * 32767).astype('<i2')
 WAV = os.path.join(tempfile.gettempdir(), 'demo_narration.wav'); w = wave.open(WAV, 'wb'); w.setnchannels(1); w.setsampwidth(2); w.setframerate(SR); w.writeframes(pcm.tobytes()); w.close()
-subprocess.check_call(['ffmpeg', '-y', '-loglevel', 'error', '-i', WAV, '-b:a', '64k', sys.argv[1] if len(sys.argv) > 1 else 'audio.mp3'])
+subprocess.check_call(['ffmpeg', '-nostdin', '-y', '-loglevel', 'error', '-i', WAV, '-b:a', '64k', sys.argv[1] if len(sys.argv) > 1 else 'audio.mp3'])
 print('wrote', sys.argv[1] if len(sys.argv) > 1 else 'audio.mp3')

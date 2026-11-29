@@ -115,7 +115,7 @@ def render(sb, audio, out, scale=1.0, jobs=1, frames=None, crf=18, preset='mediu
         return
     stride = 2 if scale < 1.0 else 1          # preview: render every 2nd frame (15fps), encoder duplicates to 30fps
     w, h = int(W * scale) // 2 * 2, int(H * scale) // 2 * 2
-    cmd = ['ffmpeg', '-y', '-loglevel', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{w}x{h}', '-r', str(fps / stride), '-i', '-', '-i', audio, '-map', '0:v', '-map', '1:a',
+    cmd = ['ffmpeg', '-nostdin', '-y', '-loglevel', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{w}x{h}', '-r', str(fps / stride), '-i', '-', '-i', audio, '-map', '0:v', '-map', '1:a',
            '-c:v', 'libx264', '-preset', preset if stride == 1 else 'veryfast', '-crf', str(crf), '-pix_fmt', 'yuv420p', '-colorspace', 'bt709', '-r', str(fps), '-c:a', 'aac', '-b:a', '256k', '-movflags', '+faststart', '-t', f"{E['nf'] / fps:.4f}", out]
     idx = range(0, E['nf'], stride)
     pool = mp.get_context('fork').Pool(jobs, initializer=_init_worker) if jobs > 1 else None

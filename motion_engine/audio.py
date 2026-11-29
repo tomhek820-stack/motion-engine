@@ -12,7 +12,7 @@ CH = dict(maj=(0, 4, 7, 12), min=(0, 3, 7, 12))
 def hz(m): return 440.0 * 2 ** ((m - 69) / 12)
 
 def load_stereo(path, sr=SR):
-    raw = subprocess.check_output(['ffmpeg', '-v', 'error', '-i', path, '-f', 'f32le', '-ac', '2', '-ar', str(sr), '-']); return np.frombuffer(raw, np.float32).reshape(-1, 2).copy()
+    raw = subprocess.check_output(['ffmpeg', '-nostdin', '-v', 'error', '-i', path, '-f', 'f32le', '-ac', '2', '-ar', str(sr), '-']); return np.frombuffer(raw, np.float32).reshape(-1, 2).copy()
 
 def _env(n, a, r, sr=SR):
     e = np.ones(n, np.float32); na, nr = int(a * sr), int(r * sr)
@@ -25,38 +25,41 @@ def _lp_fft(x, cutoff, sr=SR, order=2):
     X = np.fft.rfft(x); f = np.fft.rfftfreq(len(x), 1.0 / sr); X *= 1.0 / np.sqrt(1.0 + (f / cutoff) ** (2 * order)); return np.fft.irfft(X, len(x)).astype(np.float32)
 
 def music(dur, style='tech', seed=1, sr=SR):
+    """Procedural loop-based music. Each distinct sound (chord pad, bass note, arp pluck, kick, hat) is synthesised ONCE and then placed."""
     st = STYLES.get(style, STYLES['tech']); rng = np.random.default_rng(seed); n = int(dur * sr); L = np.zeros(n, np.float32); R = np.zeros(n, np.float32)
     beat = 60.0 / st['bpm']; bar = beat * 4; nbars = int(dur / bar) + 2
     def add(buf, sig, t0, gain=1.0):
         i0 = int(t0 * sr); i1 = min(n, i0 + len(sig))
         if i0 < n and i1 > i0: buf[i0:i1] += sig[:i1 - i0] * gain
+    pads, basses, plucks = {}, {}, {}
+    nn = int(bar * 1.05 * sr); tt = np.arange(nn) / sr; e_pad = _env(nn, .5, .6)
+    nb = int(beat * 1.9 * sr); tb = np.arange(nb) / sr; e_b = _env(nb, .01, .05) * np.exp(-tb * 1.6)
+    na_ = int(.35 * sr); tt2 = np.arange(na_) / sr; e_p = np.exp(-tt2 * 9)
+    nk = int(.28 * sr); tt3 = np.arange(nk) / sr; kick = (np.sin(2 * np.pi * np.cumsum(45 + 90 * np.exp(-tt3 * 30)) / sr) * np.exp(-tt3 * 9) * .42).astype(np.float32)
+    nh = int(.05 * sr); hats = [(np.diff(rng.standard_normal(nh).astype(np.float32), prepend=0) * np.exp(-np.arange(nh) / sr * 90) * .05).astype(np.float32) for _ in range(2)]
     for b in range(nbars):
         root, kind = st['prog'][b % 4]; notes = [root + o for o in CH[kind]]; t0 = b * bar
-        # pad: detuned sine stack, slow attack
-        nn = int(bar * 1.05 * sr); tt = np.arange(nn) / sr; e = _env(nn, .5, .6)
-        for k, m in enumerate(notes[:3] + [notes[3] + 0]):
-            f = hz(m + 12)
-            for det, pan in ((-.003, 0), (.003, 1)):
-                sig = (np.sin(2 * np.pi * f * (1 + det) * tt) + .35 * np.sin(2 * np.pi * 2 * f * (1 + det) * tt)) * e * .11
-                add(L if pan == 0 else R, sig.astype(np.float32), t0); add(R if pan == 0 else L, (sig * .55).astype(np.float32), t0)
-        # bass: root, two pulses per bar
-        for q in (0, 2):
-            nb = int(beat * 1.9 * sr); tb = np.arange(nb) / sr; sb = np.sin(2 * np.pi * hz(root - 12) * tb) * np.exp(-tb * 1.6) * .30; sb *= _env(nb, .01, .05)
-            add(L, sb.astype(np.float32), t0 + q * beat); add(R, sb.astype(np.float32), t0 + q * beat)
+        if (root, kind) not in pads:
+            pl = np.zeros(nn, np.float32); pr = np.zeros(nn, np.float32)
+            for m in notes:
+                f = hz(m + 12)
+                for det, left in ((-.003, True), (.003, False)):
+                    sig = ((np.sin(2 * np.pi * f * (1 + det) * tt) + .35 * np.sin(2 * np.pi * 2 * f * (1 + det) * tt)) * e_pad * .11).astype(np.float32)
+                    if left: pl += sig; pr += sig * .55
+                    else: pr += sig; pl += sig * .55
+            pads[(root, kind)] = (pl, pr)
+        add(L, pads[(root, kind)][0], t0); add(R, pads[(root, kind)][1], t0)
+        if root not in basses: basses[root] = (np.sin(2 * np.pi * hz(root - 12) * tb) * e_b * .30).astype(np.float32)
+        for q in (0, 2): add(L, basses[root], t0 + q * beat); add(R, basses[root], t0 + q * beat)
         if st['arp']:
             order = [0, 1, 2, 3, 2, 1, 2, 1] if kind == 'maj' else [0, 2, 1, 3, 1, 2, 3, 2]
             for k, idx in enumerate(order):
-                ta = t0 + k * beat / 2; na_ = int(.35 * sr); tt2 = np.arange(na_) / sr; f = hz(notes[idx] + 24)
-                sg = (np.sin(2 * np.pi * f * tt2) + .3 * np.sin(2 * np.pi * 2 * f * tt2)) * np.exp(-tt2 * 9) * .13
-                pan = .35 + .3 * (k % 2); add(L, sg.astype(np.float32), ta, 1 - pan); add(R, sg.astype(np.float32), ta, pan + .3)
+                m = notes[idx] + 24
+                if m not in plucks: f = hz(m); plucks[m] = ((np.sin(2 * np.pi * f * tt2) + .3 * np.sin(2 * np.pi * 2 * f * tt2)) * e_p * .13).astype(np.float32)
+                pan = .35 + .3 * (k % 2); add(L, plucks[m], t0 + k * beat / 2, 1 - pan); add(R, plucks[m], t0 + k * beat / 2, pan + .3)
         if st['drums']:
-            for k in range(4):
-                tk = t0 + k * beat; nk = int(.28 * sr); tt3 = np.arange(nk) / sr; fr = 45 + 90 * np.exp(-tt3 * 30)
-                kick = np.sin(2 * np.pi * np.cumsum(fr) / sr) * np.exp(-tt3 * 9) * .42 * (1 if k % 2 == 0 else .0)
-                add(L, kick.astype(np.float32), tk); add(R, kick.astype(np.float32), tk)
-            for k in range(8):
-                th = t0 + k * beat / 2 + beat / 4 * 0; nh = int(.05 * sr); noise = rng.standard_normal(nh).astype(np.float32); noise = np.diff(noise, prepend=0) * np.exp(-np.arange(nh) / sr * 90) * .05
-                add(L, noise, th + beat / 4); add(R, noise, th + beat / 4)
+            for k in (0, 2): add(L, kick, t0 + k * beat); add(R, kick, t0 + k * beat)
+            for k in range(8): h = hats[k % 2]; add(L, h, t0 + k * beat / 2 + beat / 4); add(R, h, t0 + k * beat / 2 + beat / 4)
     L = _lp_fft(L, 5200, sr); R = _lp_fft(R, 5200, sr)
     m = np.stack([L, R], 1); m *= _env(n, 1.2, 2.2)[:, None]; rms = np.sqrt((m ** 2).mean() + 1e-12); return (m / rms * 10 ** (-20 / 20)).astype(np.float32)
 
@@ -94,16 +97,18 @@ def duck_gain(voice, depth=.72, sr=SR, rate=100):
     return np.interp(np.arange(len(voice)) / sr * rate, np.arange(n) + .5, g).astype(np.float32)
 
 def build_mix(voice_path, out_wav, scenes, style='auto', theme_name='tech', use_sfx=True, music_db=-18.0, seed=1):
-    v = load_stereo(voice_path); n = len(v); dur = n / SR; vrms = np.sqrt((v ** 2).mean() + 1e-12); mix = v.copy()
+    import time; T0 = time.time(); say = lambda m: print(f'  audio: {m} ({time.time() - T0:.0f}s)', flush=True)
+    say('loading voice'); v = load_stereo(voice_path); n = len(v); dur = n / SR; vrms = np.sqrt((v ** 2).mean() + 1e-12); mix = v.copy()
     if style != 'none':
-        st = STYLE_BY_THEME.get(theme_name, 'tech') if style == 'auto' else style; m = music(dur + .5, st, seed)[:n]
+        st = STYLE_BY_THEME.get(theme_name, 'tech') if style == 'auto' else style; say(f'synthesising {st} music'); m = music(dur + .5, st, seed)[:n]
         if len(m) < n: m = np.pad(m, ((0, n - len(m)), (0, 0)))
-        m = m / (np.sqrt((m ** 2).mean() + 1e-12)) * vrms * 10 ** (music_db / 20); mix += m * duck_gain(v)[:, None]
+        say('ducking under voice'); m = m / (np.sqrt((m ** 2).mean() + 1e-12)) * vrms * 10 ** (music_db / 20); mix += m * duck_gain(v)[:, None]
     if use_sfx:
+        say('adding sound effects')
         for t0, kind, vol in sfx_events(scenes):
             s = sfx(kind) * vol * vrms * 3.2; i0 = int(t0 * SR); i1 = min(n, i0 + len(s))
             if i0 < n: mix[i0:i1] += s[:i1 - i0, None]
-    mix = np.tanh(mix * .9) / np.tanh(.9)
+    say('normalising loudness'); mix = np.tanh(mix * .9) / np.tanh(.9)
     tmp = out_wav + '.pre.wav'; w = wave.open(tmp, 'wb'); w.setnchannels(2); w.setsampwidth(2); w.setframerate(SR); w.writeframes((np.clip(mix, -1, 1) * 32767).astype('<i2').tobytes()); w.close()
-    subprocess.check_call(['ffmpeg', '-y', '-loglevel', 'error', '-i', tmp, '-af', 'loudnorm=I=-16:TP=-1.5:LRA=11', '-ar', str(SR), out_wav]); os.remove(tmp)
+    subprocess.check_call(['ffmpeg', '-nostdin', '-y', '-loglevel', 'error', '-i', tmp, '-af', 'loudnorm=I=-16:TP=-1.5:LRA=11', '-ar', str(SR), out_wav]); os.remove(tmp); say('done')
     return out_wav

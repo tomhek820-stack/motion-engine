@@ -60,7 +60,7 @@ def speak(lines, outdir, sid=0, lang="ar", speed=1.0, steps=8, gap=1.0, lead=0.3
     for k, x in enumerate(parts): full += [x] + ([sil(gap)] if k < len(parts) - 1 else [sil(0.6)])
     wav = os.path.join(outdir, "audio.wav"); write_wav(wav, np.concatenate(full), sr)
     mp3 = os.path.join(outdir, "audio.mp3")
-    subprocess.check_call(["ffmpeg", "-y", "-loglevel", "error", "-i", wav, "-b:a", "192k", mp3])
+    subprocess.check_call(["ffmpeg", "-nostdin", "-y", "-loglevel", "error", "-i", wav, "-b:a", "192k", mp3])
     json.dump(dict(bounds=bounds, voice=sid, lang=lang), open(os.path.join(outdir, "bounds.json"), "w"))
     return mp3, bounds
 

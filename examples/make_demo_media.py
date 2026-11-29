@@ -13,6 +13,6 @@ def screen(w, h, seed, title):
     return img
 cv2.imwrite(f'{out}/app.png', screen(540, 1170, 1, 'Motion App')); cv2.imwrite(f'{out}/dash.png', screen(1600, 900, 2, 'Dashboard'))
 lg = np.zeros((120, 120, 4), np.uint8); cv2.circle(lg, (60, 60), 52, (255, 200, 0, 255), -1, cv2.LINE_AA); cv2.putText(lg, 'M', (34, 82), cv2.FONT_HERSHEY_SIMPLEX, 2.2, (20, 20, 20, 255), 6, cv2.LINE_AA); cv2.imwrite(f'{out}/logo.png', lg)
-subprocess.check_call(['ffmpeg', '-y', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=720x1280:rate=30:duration=4', '-pix_fmt', 'yuv420p', f'{out}/rec.mp4'])
+subprocess.check_call(['ffmpeg', '-nostdin', '-y', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=720x1280:rate=30:duration=4', '-pix_fmt', 'yuv420p', f'{out}/rec.mp4'])
 json.dump({"name": "قناة تجريبية", "handle": "@demo_channel", "logo": "logo.png", "colors": {"accent": "#FFB020", "accent2": "#FF5A36"}}, open(f'{out}/brand.json', 'w'), ensure_ascii=False, indent=1)
 print('wrote demo media to', out)
