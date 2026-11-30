@@ -22,6 +22,10 @@ def setup(sb, scale=1.0):
             lg = cv2.imread(bk['logo'], cv2.IMREAD_UNCHANGED); lg = cv2.cvtColor(lg, cv2.COLOR_BGRA2RGBA) if lg.shape[2] == 4 else cv2.cvtColor(np.dstack([lg, np.full(lg.shape[:2], 255, np.uint8)]), cv2.COLOR_BGRA2RGBA)
             k = 52 / lg.shape[0]; E['logo'] = cv2.resize(lg, (max(2, int(lg.shape[1] * k)), 52), interpolation=cv2.INTER_AREA)
         except Exception as e: print("WARNING: logo could not be loaded:", e)
+    E['sting'] = bool(bk.get('sting', E['logo'] is not None)); E['name'] = sb['meta'].get('brand', '')
+    if E['logo'] is not None:
+        lg = cv2.imread(bk['logo'], cv2.IMREAD_UNCHANGED); lg = cv2.cvtColor(lg, cv2.COLOR_BGRA2RGBA) if lg.shape[2] == 4 else cv2.cvtColor(np.dstack([lg, np.full(lg.shape[:2], 255, np.uint8)]), cv2.COLOR_BGRA2RGBA)
+        k = 210 / lg.shape[0]; E['logo_big'] = cv2.resize(lg, (max(2, int(lg.shape[1] * k)), 210), interpolation=cv2.INTER_AREA)
     E['lay'] = []
     for s in sb['sentences']:
         words = s['words']; sp = [(sprite(w['w'], 58, WH, 3, 'bold'), sprite(w['w'], 58, C('accent'), 3, 'black'), sprite(w['w'], 58, (170, 180, 196), 3, 'bold')) for w in words]
@@ -83,7 +87,15 @@ def frame_at(n):
         elif kind == 'flash':
             img = cv2.addWeighted(img, k, old, 1 - k, 0); fl = math.sin(math.pi * k) * .5; img = cv2.addWeighted(img, 1 - fl, np.full_like(img, C('accent')), fl, 0)
         else: img = cv2.addWeighted(img, k, _xf(old, 1, 0, -int(k * 90)), 1 - k, 0)
-    f = img; ta = ease(seg(T, a0, a0 + .4)); brand = sb['meta'].get('brand', '')
+    f = img
+    if E['sting'] and T < 1.6 and (E['name'] or E.get('logo_big') is not None):
+        a_ = 1 - ease(seg(T, .8, 1.5)); kin = clamp(spring(seg(T, 0, .7)), 0, 1.1); f = cv2.addWeighted(f, 1 - .72 * a_, np.full_like(f, C('bg')), .72 * a_, 0)
+        for j in range(3): fx.ring(f, 540, 860, int((260 + 340 * ((T * .9 + j / 3) % 1)) * kin), 4, C('accent'), a_ * (1 - ((T * .9 + j / 3) % 1)) * .6)
+        lb = E.get('logo_big')
+        if lb is not None:
+            h2, w2 = lb.shape[:2]; sp_ = cv2.resize(lb, (max(2, int(w2 * kin)), max(2, int(h2 * kin))), interpolation=cv2.INTER_AREA); blit(f, sp_, 540, 830, a_)
+        if E['name']: fit_label(f, E['name'], 540, 1010, 70, 900, WH, a_ * clamp(seg(T, .25, .7), 0, 1), 'black')
+    ta = ease(seg(T, a0, a0 + .4)); brand = sb['meta'].get('brand', '')
     if brand:
         bs = sprite(brand, 40, WH, 0, 'black'); lg = E['logo']; lw = lg.shape[1] + 14 if lg is not None else 40
         bw, bh = bs.shape[1] + 50 + lw, 78; bx = 540 - bw // 2
@@ -121,11 +133,11 @@ def render(sb, audio, out, scale=1.0, jobs=1, frames=None, crf=18, preset='mediu
     pool = mp.get_context('fork').Pool(jobs, initializer=_init_worker) if jobs > 1 else None
     p = subprocess.Popen(cmd, stdin=subprocess.PIPE); t0 = time.time()
     it = pool.imap(_work, idx, chunksize=2) if pool else (_work(n) for n in idx)
-    total = len(idx)
+    total = len(idx); print(f"rendering {total} frames with {max(1, jobs)} worker(s) - first progress line appears after the first frames ...", flush=True); last = 0.0
     for k, b in enumerate(it):
-        p.stdin.write(b)
-        if k % 50 == 0 and k:
-            el = time.time() - t0; print(f"frame {k}/{total}  elapsed {el:.0f}s  ETA {el / k * (total - k):.0f}s", flush=True)
+        p.stdin.write(b); now = time.time()
+        if (k + 1 == 5 or now - last >= 15) and k:
+            el = now - t0; last = now; print(f"frame {k + 1}/{total}  elapsed {el:.0f}s  ETA {el / (k + 1) * (total - k - 1):.0f}s", flush=True)
     p.stdin.close(); rc = p.wait()
     if pool: pool.close(); pool.join()
     if rc: raise SystemExit(f"ffmpeg failed rc={rc}")

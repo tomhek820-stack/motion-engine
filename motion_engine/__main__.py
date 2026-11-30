@@ -20,9 +20,12 @@ def main():
     sp_.add_argument('--speed', type=float, default=1.0); sp_.add_argument('--tts-steps', type=int, default=8); sp_.add_argument('--lang', default='ar'); sp_.add_argument('--tts-model-dir', default=None)
     vs = sub.add_parser('voice-samples'); vs.add_argument('--text', default='مرحبا بكم في قناتنا، هذا اختبار للصوت.'); vs.add_argument('--out', default='voice_samples'); vs.add_argument('--lang', default='ar'); vs.add_argument('--tts-model-dir', default=None)
     sub.add_parser('themes'); sub.add_parser('assets')
+    nw = sub.add_parser('new'); nw.add_argument('name'); nw.add_argument('--kind', choices=['explainer', 'ad', 'tutorial'], default='explainer')
     sh = sub.add_parser('speech'); sh.add_argument('--script', required=True); sh.add_argument('--lexicon', default=None)
     a = ap.parse_args()
     if a.cmd == 'themes': print('\n'.join(list(themes.THEMES) + ['auto'])); return
+    if a.cmd == 'new':
+        from . import scaffold; d = scaffold.create(a.name, a.kind); print(f'created {d}/  (script.txt, brand.json, run.sh)\nedit script.txt, put screenshots/logo next to it, then:  bash {d}/run.sh'); return
     if a.cmd == 'assets':
         from . import assets; f, n = assets.fetch_all(); print(f'fonts ok: {f}/5, lucide icons: {n}'); return
     if a.cmd == 'speech':
