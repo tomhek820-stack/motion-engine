@@ -18,12 +18,15 @@ def main():
     v = sub.add_parser('verify'); v.add_argument('video'); v.add_argument('audio'); v.add_argument('--preview', action='store_true')
     sp_ = sub.add_parser('speak'); sp_.add_argument('--script', required=True); sp_.add_argument('--out', default='out_tts'); sp_.add_argument('--voice', type=int, default=0)
     sp_.add_argument('--speed', type=float, default=1.0); sp_.add_argument('--tts-steps', type=int, default=8); sp_.add_argument('--lang', default='ar'); sp_.add_argument('--tts-model-dir', default=None)
-    vs = sub.add_parser('voice-samples'); vs.add_argument('--text', default='مرحبا بكم في قناتنا، هذا اختبار للصوت.'); vs.add_argument('--out', default='voice_samples'); vs.add_argument('--lang', default='ar'); vs.add_argument('--tts-model-dir', default=None)
+    vs = sub.add_parser('voice-samples'); vs.add_argument('--text', default='مرحبا بكم في قناتنا، هذا اختبار للصوت.'); vs.add_argument('--out', default='voice_samples'); vs.add_argument('--lang', default='ar'); vs.add_argument('--tts-model-dir', default=None); vs.add_argument('--ids', type=int, nargs='*', default=None)
     sub.add_parser('themes'); sub.add_parser('assets')
+    ui = sub.add_parser('ui'); ui.add_argument('--port', type=int, default=8765); ui.add_argument('--host', default='127.0.0.1'); ui.add_argument('--root', default='.'); ui.add_argument('--no-open', action='store_true')
     nw = sub.add_parser('new'); nw.add_argument('name'); nw.add_argument('--kind', choices=['explainer', 'ad', 'tutorial'], default='explainer')
     sh = sub.add_parser('speech'); sh.add_argument('--script', required=True); sh.add_argument('--lexicon', default=None)
     a = ap.parse_args()
     if a.cmd == 'themes': print('\n'.join(list(themes.THEMES) + ['auto'])); return
+    if a.cmd == 'ui':
+        from . import webui; webui.serve(a.root, a.host, a.port, not a.no_open); return
     if a.cmd == 'new':
         from . import scaffold; d = scaffold.create(a.name, a.kind); print(f'created {d}/  (script.txt, brand.json, run.sh)\nedit script.txt, put screenshots/logo next to it, then:  bash {d}/run.sh'); return
     if a.cmd == 'assets':
@@ -31,7 +34,7 @@ def main():
     if a.cmd == 'speech':
         from . import speech; items = speech.parse_script([l.strip() for l in open(a.script, encoding='utf-8') if l.strip() and not l.startswith('#')], speech.load_lexicon(a.lexicon)); print(speech.report(items)); return
     if a.cmd == 'voice-samples':
-        from . import tts; tts.voice_samples(a.text, a.out, a.lang, model_dir=a.tts_model_dir); print('Listen to the files and pick the voice id (0-9) you like.'); return
+        from . import tts; tts.voice_samples(a.text, a.out, a.lang, model_dir=a.tts_model_dir, ids=a.ids); print('Listen to the files and pick the voice id (0-9) you like.'); return
     if a.cmd == 'speak':
         from . import tts
         from . import speech as _sp

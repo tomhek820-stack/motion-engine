@@ -64,8 +64,8 @@ def speak(lines, outdir, sid=0, lang="ar", speed=1.0, steps=8, gap=1.0, lead=0.3
     json.dump(dict(bounds=bounds, voice=sid, lang=lang), open(os.path.join(outdir, "bounds.json"), "w"))
     return mp3, bounds
 
-def voice_samples(text, outdir, lang="ar", speed=1.0, steps=8, model_dir=None, threads=2, n=10):
+def voice_samples(text, outdir, lang="ar", speed=1.0, steps=8, model_dir=None, threads=2, n=10, ids=None):
     os.makedirs(outdir, exist_ok=True); eng = load_engine(model_dir, threads); out = []
-    for sid in range(n):
+    for sid in (ids if ids else range(n)):
         x, sr = synth(*eng, text, sid, lang, speed, steps); p = os.path.join(outdir, f"voice_{sid}.wav"); write_wav(p, x, sr); out.append(p); print("wrote", p, flush=True)
     return out
