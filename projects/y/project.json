@@ -1,0 +1,18 @@
+{
+ "kind": "auto",
+ "theme": "auto",
+ "source": "tts",
+ "audio_file": "",
+ "voice": 6,
+ "speed": 1,
+ "music": "auto",
+ "sfx": true,
+ "brand": {
+  "name": "أبو محمد تك",
+  "handle": "",
+  "accent": "",
+  "accent2": "",
+  "logo": "",
+  "sting": true
+ }
+}
