@@ -70,8 +70,9 @@ video.result{width:100%;border-radius:14px;background:#000;max-height:70vh}.two{
 
 <section id="p-set" class="page">
  <div class="card"><h3>🎨 النمط</h3>
-  <label>نوع الفيديو</label><select id="kind"><option value="explainer">شرح</option><option value="ad">إعلان</option><option value="tutorial">درس</option></select>
-  <label>الثيم (ألوان وخلفية)</label><select id="theme"></select></div>
+  <label>نوع الفيديو</label><select id="kind"><option value="auto">تلقائي (حسب النص)</option><option value="explainer">شرح</option><option value="ad">إعلان</option><option value="tutorial">درس</option></select>
+  <label>الثيم (ألوان وخلفية)</label><select id="theme"></select>
+  <button id="autoAll" class="big" style="margin-top:12px">🪄 اختيار تلقائي لكل شيء</button><div class="mut" style="margin-top:6px">يضبط النوع والثيم والموسيقى والمؤثرات تلقائيًا من نصك.</div></div>
  <div class="card"><h3>🎙️ الصوت</h3>
   <label>مصدر الصوت</label><select id="source"><option value="tts">توليد بصوت عربي (Supertonic)</option><option value="file">ملف صوتي مرفوع (صوتي أنا)</option></select>
   <div id="ttsBox"><label>الصوت (0–9)</label><div class="row"><select id="voice" class="grow"></select><button id="voiceTry">▶ جرّب</button></div>
@@ -98,6 +99,16 @@ video.result{width:100%;border-radius:14px;background:#000;max-height:70vh}.two{
  </div>
  <div class="card" id="resCard" style="display:none"><h3>✅ الناتج</h3><video id="vid" class="result" controls playsinline preload="metadata"></video>
   <div class="row" style="margin-top:10px"><a id="dl" download class="grow"><button class="grow pri" style="width:100%">⬇ تنزيل</button></a><button id="exportBtn" class="grow">📁 نسخ إلى التنزيلات</button></div><div id="exmsg" class="mut" style="margin-top:6px"></div></div>
+ <div class="card"><h3>☁️ GitHub</h3>
+  <div id="gitInfo" class="mut">جارٍ الفحص…</div>
+  <div id="gitWarn" class="hint" style="display:none;margin:10px 0"></div>
+  <button id="pushBtn" class="big" style="margin-top:10px">⬆ رفع المشروع إلى GitHub</button>
+  <div class="two" style="margin-top:10px"><button id="cloudBtn" class="pri">☁ توليد على GitHub</button><button id="cloudRefresh">🔄 حالة التشغيل</button></div>
+  <div id="cloudInfo" class="mut" style="margin-top:8px"></div>
+  <button id="cloudDl" class="big" style="display:none;margin-top:8px">⬇ جلب الفيديو من GitHub</button>
+  <video id="cvid" class="result" controls playsinline preload="metadata" style="display:none;margin-top:10px"></video>
+  <button id="privBtn" class="dng" style="display:none;margin-top:10px;width:100%">🔒 جعل المستودع خاصًا</button>
+ </div>
 </section>
 </main>
 <div class="toast" id="toast"></div>
@@ -151,10 +162,32 @@ async function poll(){try{const j=await api('/api/job');renderJob(j);clearTimeou
 $('runBtn').onclick=async()=>{await save(true);const final=document.querySelector('input[name=q]:checked').value==='final';try{await post('/api/run',{name:S.name,final});$('resCard').style.display='none';poll()}catch(e){toast(e.message,4000)}};
 $('stopBtn').onclick=async()=>{await post('/api/stop');poll()};$('logBtn').onclick=()=>{const l=$('log');l.style.display=l.style.display==='none'?'block':'none'};
 $('exportBtn').onclick=async()=>{try{const j=await post('/api/export',{name:S.name});$('exmsg').textContent='تم النسخ إلى: '+j.path}catch(e){$('exmsg').textContent='⚠ '+e.message}};
-async function loadProject(n){S.name=n;const j=await api('/api/project?name='+encodeURIComponent(n));S.settings=j.settings;S.files=j.files;$('script').value=j.script;applyUI();localStorage.setItem('me_last',n)}
+
+const enc=encodeURIComponent;let cloudT=null,cloudStart=0,cloudRun=null;
+$('autoAll').onclick=()=>{$('kind').value='auto';$('theme').value='auto';$('music').value='auto';$('sfx').checked=true;autosave();toast('تم: كل شيء تلقائي')};
+async function gitRefresh(){if(!S.name)return;try{const g=await api('/api/git/info?name='+enc(S.name));let t='';
+ if(!g.git)t='git غير مثبت (pkg install git)';else if(!g.inside)t='مجلد المحرك ليس مستودع git';
+ else{t='المستودع: '+(g.repo||g.remote||'—')+(g.visibility?(' ('+(g.visibility==='PUBLIC'?'عام':'خاص')+')'):'')+' · الفرع: '+g.branch+' · ملفات غير مرفوعة: '+g.changed;
+  const w=$('gitWarn');if(g.visibility==='PUBLIC'){w.style.display='block';w.textContent='⚠ المستودع عام: أي شخص يستطيع رؤية النص والصور والصوت التي ترفعها. اجعله خاصًا إن كان المحتوى غير جاهز للنشر.'}else w.style.display='none';
+  $('privBtn').style.display=g.visibility==='PUBLIC'?'block':'none'}
+ $('gitInfo').textContent=t;$('pushBtn').disabled=!(g.git&&g.inside);$('cloudBtn').disabled=!(g.git&&g.inside&&g.gh);if(g.inside&&!g.gh)$('cloudInfo').textContent='أداة gh غير مثبتة: الرفع يعمل، أما التشغيل السحابي فيحتاج pkg install gh وتسجيل الدخول.'}catch(e){$('gitInfo').textContent='⚠ '+e.message}}
+async function doPush(){await save(true);const j=await post('/api/git/push',{name:S.name,message:'projects/'+S.name+': update'});toast(j.message,3500);gitRefresh()}
+$('pushBtn').onclick=async()=>{$('pushBtn').disabled=true;try{await doPush()}catch(e){toast('⚠ '+e.message,6000)}$('pushBtn').disabled=false;gitRefresh()};
+$('privBtn').onclick=async()=>{if(!confirm('جعل المستودع خاصًا؟ (يمكنك إعادته عامًا من GitHub)'))return;try{await post('/api/git/private');toast('أصبح المستودع خاصًا');gitRefresh()}catch(e){toast('⚠ '+e.message,5000)}};
+function cloudText(r){if(!r||!r.databaseId)return 'لا توجد تشغيلات بعد';const st={queued:'في الانتظار',in_progress:'قيد التنفيذ',completed:'اكتمل'}[r.status]||r.status;const c=r.conclusion?({success:'بنجاح ✓',failure:'فشل ✗',cancelled:'أُلغي'}[r.conclusion]||r.conclusion):'';return 'التشغيل #'+r.databaseId+': '+st+' '+c}
+async function cloudPoll(){try{const j=await api('/api/cloud/status');const r=j.run;cloudRun=r;const fresh=!cloudStart||(r&&r.createdAt&&(new Date(r.createdAt).getTime()>=cloudStart-90000));clearTimeout(cloudT);
+ if(!fresh){$('cloudInfo').textContent='بانتظار بدء التشغيل على GitHub…';$('cloudDl').style.display='none';cloudT=setTimeout(cloudPoll,6000);return}
+ $('cloudInfo').innerHTML=esc(cloudText(r))+(r&&r.url?' · <a style="color:var(--ac)" target="_blank" rel="noopener" href="'+esc(r.url)+'">فتح في GitHub</a>':'');
+ const done=r&&r.status==='completed'&&r.conclusion==='success';$('cloudDl').style.display=done?'block':'none';
+ if(r&&r.status&&r.status!=='completed')cloudT=setTimeout(cloudPoll,10000)}catch(e){$('cloudInfo').textContent='⚠ '+e.message}}
+$('cloudRefresh').onclick=cloudPoll;
+$('cloudBtn').onclick=async()=>{if(!confirm('سيُرفع المشروع إلى GitHub ثم يبدأ التوليد هناك (قد يستغرق عدة دقائق). متابعة؟'))return;$('cloudBtn').disabled=true;
+ try{await doPush();cloudStart=Date.now();const q=document.querySelector('input[name=q]:checked').value==='final'?'final':'preview';await post('/api/cloud/run',{name:S.name,quality:q});toast('بدأ التوليد على GitHub');setTimeout(cloudPoll,4000)}catch(e){toast('⚠ '+e.message,7000)}$('cloudBtn').disabled=false};
+$('cloudDl').onclick=async()=>{$('cloudDl').disabled=true;$('cloudInfo').textContent='جارٍ جلب الفيديو…';try{const j=await post('/api/cloud/download',{name:S.name,run_id:cloudRun.databaseId});const v=$('cvid');v.style.display='block';v.src=j.url+'?t='+T+'&r='+Date.now();$('cloudInfo').textContent='تم الجلب ✓'}catch(e){$('cloudInfo').textContent='⚠ '+e.message}$('cloudDl').disabled=false};
+async function loadProject(n){S.name=n;const j=await api('/api/project?name='+encodeURIComponent(n));S.settings=j.settings;S.files=j.files;$('script').value=j.script;applyUI();localStorage.setItem('me_last',n);gitRefresh()}
 async function refreshProjects(sel){const names=await api('/api/projects');fillSelect('projSel',names.map(n=>[n,n]),sel||S.name);}
 $('projSel').onchange=async()=>{await save(true);await loadProject($('projSel').value)};
-$('newBtn').onclick=async()=>{const n=prompt('اسم المشروع (حروف وأرقام بلا مسافات)');if(!n)return;const k=prompt('النوع: explainer (شرح) / ad (إعلان) / tutorial (درس)','explainer')||'explainer';try{const j=await post('/api/project',{name:n,settings:{kind:k}});await refreshProjects(j.name);await loadProject(j.name);show('script')}catch(e){toast(e.message)}};
+$('newBtn').onclick=async()=>{const n=prompt('اسم المشروع (حروف وأرقام بلا مسافات)');if(!n)return;const k=prompt('النوع: auto (تلقائي) / explainer (شرح) / ad (إعلان) / tutorial (درس)','auto')||'auto';try{const j=await post('/api/project',{name:n,settings:{kind:k}});await refreshProjects(j.name);await loadProject(j.name);show('script')}catch(e){toast(e.message)}};
 (async function init(){try{S.info=await api('/api/info');fillSelect('theme',S.info.themes.map(t=>[t,THEME_AR[t]||t]),'auto');fillSelect('voice',Array.from({length:10},(_,i)=>[i,'صوت '+i]),0);
  if(!S.info.tts)$('voiceMsg').textContent='تنبيه: مكتبة sherpa-onnx غير مثبتة (pip install sherpa-onnx). يمكنك استخدام ملف صوتي مرفوع.';
  let names=await api('/api/projects');if(!names.length){const j=await post('/api/project',{name:'فيديو1',settings:{kind:'explainer'}});names=[j.name]}

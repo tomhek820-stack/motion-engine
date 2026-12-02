@@ -1,40 +1,84 @@
 name: render-video
+# Text-only video generation in the cloud. Choose a project folder (projects/NAME/) OR paste raw text.
+# Every choice you leave empty is made automatically (video kind, theme, music, scene templates, transitions, icons).
 on:
   workflow_dispatch:
     inputs:
-      project: {description: "folder under projects/ (needs script.txt; audio.mp3 optional for demo)", default: demo}
-      theme: {description: "tech|finance|health|edu|food|sport|travel|calm|auto", default: auto}
-      brand: {description: "channel name shown on video", default: ""}
-      topic: {description: "topic (used by auto theme)", default: ""}
-      preview: {description: "half-resolution preview", type: boolean, default: false}
-      asr: {description: "accurate word timing with faster-whisper (downloads a model)", type: boolean, default: false}
-      asr_model: {description: "whisper model size (tiny|base|small|medium)", default: small}
+      project: {description: "Folder name under projects/ (leave empty when using text)", required: false, default: ""}
+      text:    {description: "Raw text instead of a project (sentences split automatically; write \\n for a new line)", required: false, default: ""}
+      title:   {description: "Output name when using text", required: false, default: "video"}
+      kind:    {description: "auto | explainer | ad | tutorial (empty = project setting or auto)", required: false, default: ""}
+      theme:   {description: "auto | tech | finance | health | edu | food | sport | travel | calm (empty = project setting or auto)", required: false, default: ""}
+      voice:   {description: "Speaker id 0-9 (empty = project setting or 0)", required: false, default: ""}
+      music:   {description: "auto | none | calm | tech | upbeat (empty = project setting or auto)", required: false, default: ""}
+      brand:   {description: "Channel name shown on the video (text mode only)", required: false, default: ""}
+      quality: {description: "final (1080x1920) or preview (540x960)", required: false, default: "final", type: choice, options: [final, preview]}
+permissions:
+  contents: read
+concurrency:
+  group: render-video
+  cancel-in-progress: false
 jobs:
   render:
     runs-on: ubuntu-latest
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: {python-version: "3.11"}
-      - name: Install
+      - name: System packages
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg fonts-dejavu-core
+      - name: Cache fonts, icons and voice model
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/motion_engine
+          key: motion-engine-assets-v1
+      - name: Python packages
+        run: pip install numpy opencv-python-headless pillow sherpa-onnx
+      - name: Fonts, icons, voice model (cached)
         run: |
-          sudo apt-get update && sudo apt-get install -y ffmpeg fonts-dejavu-core
-          pip install -r requirements.txt
-      - name: Install ASR (optional)
-        if: ${{ inputs.asr }}
-        run: pip install faster-whisper
-      - name: Test
-        run: python -m pytest -q tests
-      - name: Demo audio (only if project has none)
+          python -m motion_engine assets || echo "assets download failed - built-in icons/fonts will be used"
+          python -m motion_engine fetch-model
+      - name: Unit tests
         run: |
-          P=projects/${{ inputs.project }}
-          [ -f "$P/audio.mp3" ] || python examples/make_demo_audio.py "$P/audio.mp3"
-      - name: Render + verify
+          python - <<'PY'
+          import sys, inspect, traceback
+          sys.path.insert(0, '.'); bad = 0
+          for mod in ('tests.test_engine', 'tests.test_visual', 'tests.test_pro', 'tests.test_new', 'tests.test_cloud'):
+              t = __import__(mod, fromlist=['x'])
+              for n, f in inspect.getmembers(t, inspect.isfunction):
+                  if n.startswith('test_'):
+                      try: f()
+                      except Exception: bad += 1; print('FAIL', mod, n); traceback.print_exc()
+          sys.exit(1 if bad else 0)
+          PY
+      - name: Render
+        env:
+          PROJECT: ${{ inputs.project }}
+          TEXT: ${{ inputs.text }}
+          TITLE: ${{ inputs.title }}
+          KIND: ${{ inputs.kind }}
+          THEME: ${{ inputs.theme }}
+          VOICE: ${{ inputs.voice }}
+          MUSIC: ${{ inputs.music }}
+          BRAND: ${{ inputs.brand }}
+          QUALITY: ${{ inputs.quality }}
         run: |
-          P=projects/${{ inputs.project }}
-          FLAG=""; [ "${{ inputs.preview }}" = "true" ] && FLAG="--preview"
-          [ "${{ inputs.asr }}" = "true" ] && FLAG="$FLAG --asr faster-whisper --asr-model ${{ inputs.asr_model }}"
-          python -m motion_engine run --audio "$P/audio.mp3" --script "$P/script.txt" --theme "${{ inputs.theme }}" \
-            --topic "${{ inputs.topic }}" --brand "${{ inputs.brand }}" --out out --jobs $(nproc) $FLAG
-      - uses: actions/upload-artifact@v4
-        with: {name: video, path: out/}
+          python -m motion_engine cloud --project "$PROJECT" --text "$TEXT" --title "$TITLE" --kind "$KIND" --theme "$THEME" \
+            --voice "$VOICE" --music "$MUSIC" --brand "$BRAND" --quality "$QUALITY" --out out
+      - name: Job summary
+        if: always()
+        run: |
+          if [ -f out/report.md ]; then cat out/report.md >> "$GITHUB_STEP_SUMMARY"; fi
+      - name: Upload video
+        uses: actions/upload-artifact@v4
+        with:
+          name: video
+          path: |
+            out/video.mp4
+            out/subtitles.srt
+            out/transcript.txt
+            out/report.md
+            out/storyboard.json
+            out/speech_report.txt
+          retention-days: 14

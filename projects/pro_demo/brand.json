@@ -1,9 +1,3 @@
 {
- "name": "قناة تجريبية",
- "handle": "@demo_channel",
- "logo": "logo.png",
- "colors": {
-  "accent": "#FFB020",
-  "accent2": "#FF5A36"
- }
+ "sting": true
 }

@@ -103,3 +103,37 @@ def report(items):
         lines.append(f"{i}. display: {it['display']}\n   speech : {it['speech']}   ({'auto' if it['auto'] else 'manual'})")
         lines += [f"   ! {n}" for n in it['notes']]
     return '\n'.join(lines)
+
+# ---------------- automatic decisions (text-only mode) ----------------
+_AD_W = ['خصم', 'عرض', 'اطلب', 'اشتر', 'احجز', 'سجّل الآن', 'سجل الآن', 'مجان', 'سعر', 'تخفيض', 'لفترة محدودة', 'discount', 'offer', 'buy', 'sale', 'free', 'order now']
+_TUT_W = ['خطوة', 'خطوات', 'أولا', 'أولاً', 'ثانيا', 'ثم ', 'تعلم', 'درس', 'شرح', 'كيف', 'طريقة', 'ثبّت', 'اكتب الأمر', 'step', 'how to', 'tutorial', 'install', 'then ']
+def infer_kind(lines):
+    t = ' '.join(lines).lower(); ad = sum(t.count(w.lower()) for w in _AD_W); tu = sum(t.count(w.lower()) for w in _TUT_W)
+    if ad >= 2 and ad > tu: return 'ad'
+    if tu >= 2 and tu >= ad: return 'tutorial'
+    return 'explainer'
+
+def split_sentences(text, max_words=16, min_words=4, max_scenes=14):
+    """Raw paragraph -> scene lines: split on sentence ends, break long sentences at commas, merge tiny fragments."""
+    text = re.sub(r'\s+', ' ', text.replace('\\n', ' ')).strip()
+    parts = [p.strip() for p in re.split(r'(?<=[.؟?!。])\s+', text) if p.strip()]; out = []
+    for p in parts:
+        if len(p.split()) <= max_words: out.append(p); continue
+        chunks = [c.strip() for c in re.split(r'(?<=[،,؛;:])\s+', p) if c.strip()]; cur = ''
+        for c in chunks:
+            if cur and len((cur + ' ' + c).split()) > max_words: out.append(cur); cur = c
+            else: cur = (cur + ' ' + c).strip()
+        if cur: out.append(cur)
+    merged = []
+    for k, s in enumerate(out):
+        if merged and k < len(out) - 1 and len(s.split()) < min_words and len((merged[-1] + ' ' + s).split()) <= max_words + 4: merged[-1] = merged[-1] + ' ' + s
+        else: merged.append(s)
+    while len(merged) > max_scenes:        # too many scenes: merge the shortest adjacent pair
+        i = min(range(len(merged) - 1), key=lambda k: len(merged[k].split()) + len(merged[k + 1].split())); merged[i:i + 2] = [merged[i] + ' ' + merged[i + 1]]
+    return merged
+
+def auto_lines(raw_lines):
+    """If the script is one/two long paragraphs, split it into scenes automatically (lines with @@ options are never split)."""
+    if len(raw_lines) <= 3 and not any('@@' in l or '||' in l for l in raw_lines) and max((len(l.split()) for l in raw_lines), default=0) > 24:
+        return split_sentences(' '.join(raw_lines)), True
+    return raw_lines, False

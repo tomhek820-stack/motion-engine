@@ -1,0 +1,18 @@
+{
+ "kind": "explainer",
+ "theme": "auto",
+ "source": "tts",
+ "audio_file": "",
+ "voice": 6,
+ "speed": 0.95,
+ "music": "auto",
+ "sfx": true,
+ "brand": {
+  "name": "أبو محمد المساوى ",
+  "handle": "أبو محمد المساوى ",
+  "accent": "",
+  "accent2": "",
+  "logo": "",
+  "sting": true
+ }
+}

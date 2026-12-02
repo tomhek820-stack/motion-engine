@@ -7,7 +7,7 @@ from . import __version__, themes, speech, scaffold
 
 UPLOAD_EXT = {'.png', '.jpg', '.jpeg', '.webp', '.gif', '.mp4', '.mov', '.webm', '.mkv', '.m4v', '.mp3', '.wav', '.m4a', '.ogg', '.flac', '.ttf', '.otf'}
 MAX_UPLOAD = 500 * 1024 * 1024
-DEFAULTS = dict(kind='explainer', theme='auto', source='tts', audio_file='', voice=0, speed=1.0, music='none', sfx=False,
+DEFAULTS = dict(kind='auto', theme='auto', source='tts', audio_file='', voice=0, speed=1.0, music='auto', sfx=True,
                 brand=dict(name='', handle='', accent='', accent2='', logo='', sting=True))
 STATE = dict(root='.', token='', host='127.0.0.1', port=8765)
 JOB = dict(running=False, name=None, proc=None, log=[], started=0, final=False, stage='', progress=0.0, eta=None, rc=None, checks=[], out=None)
@@ -122,6 +122,70 @@ def export_video(name):
             dst = os.path.join(d, name + '.mp4'); shutil.copyfile(src, dst); return dst
     return None
 
+
+BIG_LIMIT = 90 * 1024 * 1024      # GitHub rejects files > 100MB
+def sh(cmd, timeout=120, cwd=None):
+    try:
+        p = subprocess.run(cmd, cwd=cwd or STATE['root'], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=timeout)
+        return p.returncode, p.stdout.strip()
+    except FileNotFoundError: return 127, f'{cmd[0]}: not installed'
+    except subprocess.TimeoutExpired: return 124, 'timeout'
+
+def git_info(name):
+    info = dict(git=bool(shutil.which('git')), gh=bool(shutil.which('gh')), inside=False)
+    if not info['git']: return info
+    rc, out = sh(['git', 'rev-parse', '--is-inside-work-tree']); info['inside'] = rc == 0 and out.strip() == 'true'
+    if not info['inside']: return info
+    info['remote'] = sh(['git', 'remote', 'get-url', 'origin'])[1] if sh(['git', 'remote'])[1].strip() else ''
+    info['branch'] = sh(['git', 'rev-parse', '--abbrev-ref', 'HEAD'])[1]
+    st = sh(['git', 'status', '--porcelain', '--', f'projects/{name}'])[1]; info['changed'] = len([l for l in st.splitlines() if l.strip()])
+    info['visibility'] = None
+    if info['gh'] and info['remote']:
+        rc, out = sh(['gh', 'repo', 'view', '--json', 'visibility,nameWithOwner,url'], 30)
+        if rc == 0:
+            try: j = json.loads(out); info.update(visibility=j.get('visibility'), repo=j.get('nameWithOwner'), url=j.get('url'))
+            except Exception: pass
+    return info
+
+def git_push(name, message):
+    d = f'projects/{name}'; full = os.path.join(STATE['root'], d)
+    if not os.path.isdir(full): return False, 'المشروع غير موجود'
+    big = [f for f in os.listdir(full) if os.path.isfile(os.path.join(full, f)) and os.path.getsize(os.path.join(full, f)) > BIG_LIMIT]
+    rc, out = sh(['git', 'add', '-A', '--', d] + [f':(exclude){d}/{f}' for f in big])
+    if rc: return False, 'git add: ' + out[-300:]
+    if sh(['git', 'diff', '--cached', '--quiet', '--', d])[0] == 0: msg = 'لا توجد تغييرات جديدة للرفع'; committed = False
+    else:
+        ident = [] if sh(['git', 'config', 'user.name'])[1].strip() else ['-c', 'user.name=motion-engine', '-c', 'user.email=motion-engine@users.noreply.github.com']
+        rc, out = sh(['git'] + ident + ['commit', '-q', '-m', (message or f'projects/{name}: update')[:120], '--', d])
+        if rc: return False, 'git commit: ' + out[-300:]
+        committed = True; msg = 'تم الحفظ'
+    rc, out = sh(['git', 'push', '-u', 'origin', 'HEAD'], 600)
+    if rc: return False, 'git push: ' + out[-400:]
+    return True, msg + (' والرفع إلى GitHub ✓' if True else '') + (f' (تم تجاهل ملفات كبيرة: {", ".join(big)})' if big else '')
+
+def make_private():
+    rc, out = sh(['gh', 'repo', 'edit', '--visibility', 'private', '--accept-visibility-change-consequences'], 60); return rc == 0, out[-300:]
+
+def cloud_run(name, st, quality):
+    args = ['gh', 'workflow', 'run', 'render.yml', '-f', f'project={name}', '-f', f'quality={quality}']
+    if st.get('kind') and st['kind'] != 'auto': args += ['-f', f'kind={st["kind"]}']
+    if st.get('theme') and st['theme'] != 'auto': args += ['-f', f'theme={st["theme"]}']
+    if st.get('music'): args += ['-f', f'music={st["music"]}']
+    if st.get('source') != 'file': args += ['-f', f'voice={int(st.get("voice", 0))}']
+    return sh(args, 60)
+
+def cloud_status():
+    rc, out = sh(['gh', 'run', 'list', '--workflow', 'render.yml', '--limit', '1', '--json', 'databaseId,status,conclusion,url,displayTitle,createdAt'], 40)
+    if rc: return None, out
+    try: j = json.loads(out); return (j[0] if j else {}), ''
+    except Exception: return None, out[-200:]
+
+def cloud_download(name, run_id):
+    if not re.fullmatch(r'\d{3,20}', str(run_id)): return False, 'رقم تشغيل غير صالح'
+    d = os.path.join(STATE['root'], 'cloud_' + name); shutil.rmtree(d, ignore_errors=True)
+    rc, out = sh(['gh', 'run', 'download', str(run_id), '-n', 'video', '-D', d], 600)
+    return (rc == 0 and os.path.exists(os.path.join(d, 'video.mp4'))), out[-300:]
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.1'
     def log_message(self, *a): pass
@@ -134,6 +198,8 @@ class Handler(BaseHTTPRequestHandler):
         if isinstance(body, (dict, list)): body = json.dumps(body, ensure_ascii=False).encode('utf-8')
         elif isinstance(body, str): body = body.encode('utf-8')
         self.send_response(code); self.send_header('Content-Type', ctype); self.send_header('Content-Length', str(len(body))); self.send_header('Cache-Control', 'no-store')
+        if self.command in ('POST', 'PUT', 'DELETE') and not getattr(self, '_consumed', False) and int(self.headers.get('Content-Length') or 0) > 0:
+            self.send_header('Connection', 'close'); self.close_connection = True      # unread request body would corrupt the next request on a keep-alive socket
         for k, v in (extra or {}).items(): self.send_header(k, v)
         self.end_headers()
         if self.command != 'HEAD': self.wfile.write(body)
@@ -141,6 +207,7 @@ class Handler(BaseHTTPRequestHandler):
     def _body_json(self):
         n = int(self.headers.get('Content-Length') or 0)
         if n > 5_000_000: return {}
+        self._consumed = True
         try: return json.loads(self.rfile.read(n) or b'{}')
         except Exception: return {}
     def _serve_file(self, path):
@@ -187,6 +254,10 @@ class Handler(BaseHTTPRequestHandler):
         if path == '/api/lint':
             n = clean_name(q.get('name')); return self._send(200, lint(n)) if n else self._err(400, 'name')
         if path == '/api/job': return self._send(200, job_view())
+        if path == '/api/git/info':
+            n = clean_name(q.get('name')); return self._send(200, git_info(n or '_'))
+        if path == '/api/cloud/status':
+            j, err = cloud_status(); return self._send(200, dict(run=j)) if j is not None else self._err(500, err)
         m = re.fullmatch(r'/files/([^/]+)/([^/]+)', path)
         if m:
             n, f = clean_name(unquote(m.group(1))), clean_file(unquote(m.group(2)))
@@ -194,6 +265,9 @@ class Handler(BaseHTTPRequestHandler):
         m = re.fullmatch(r'/out/([^/]+)/(video\.mp4|report\.md|subtitles\.srt)', path)
         if m:
             n = clean_name(unquote(m.group(1))); return self._serve_file(os.path.join(odir(n), m.group(2))) if n else self._err(400, 'bad path')
+        m = re.fullmatch(r'/cloud/([^/]+)/(video\.mp4|report\.md|subtitles\.srt)', path)
+        if m:
+            n = clean_name(unquote(m.group(1))); return self._serve_file(os.path.join(STATE['root'], 'cloud_' + n, m.group(2))) if n else self._err(400, 'bad path')
         m = re.fullmatch(r'/voices/(voice_\d+\.wav)', path)
         if m: return self._serve_file(os.path.join(STATE['root'], 'voices_ui', m.group(1)))
         return self._err(404, 'not found')
@@ -205,14 +279,14 @@ class Handler(BaseHTTPRequestHandler):
             b = self._body_json(); n = clean_name(b.get('name'))
             if not n: return self._err(400, 'اسم المشروع غير صالح')
             script = b.get('script')
-            if script is None: script = scaffold.TEMPLATES.get((b.get('settings') or {}).get('kind', 'explainer'), '') if not os.path.exists(os.path.join(pdir(n), 'script.txt')) else open(os.path.join(pdir(n), 'script.txt'), encoding='utf-8').read()
+            if script is None: script = scaffold.TEMPLATES.get((b.get('settings') or {}).get('kind', 'explainer')) or scaffold.TEMPLATES['explainer'] if not os.path.exists(os.path.join(pdir(n), 'script.txt')) else open(os.path.join(pdir(n), 'script.txt'), encoding='utf-8').read()
             save_project(n, script, b.get('settings') or {}); return self._send(200, load_project(n))
         if path == '/api/upload':
             n, f = clean_name(q.get('name')), clean_file(q.get('file')); ln = int(self.headers.get('Content-Length') or 0)
             if not n or not f: return self._err(400, 'bad name')
             if os.path.splitext(f)[1].lower() not in UPLOAD_EXT: return self._err(415, 'نوع الملف غير مدعوم')
             if ln <= 0 or ln > MAX_UPLOAD: return self._err(413, 'الحجم غير مسموح')
-            os.makedirs(pdir(n), exist_ok=True); dst = os.path.join(pdir(n), f); tmp = dst + '.part'; left = ln
+            os.makedirs(pdir(n), exist_ok=True); dst = os.path.join(pdir(n), f); tmp = dst + '.part'; left = ln; self._consumed = True
             with open(tmp, 'wb') as out:
                 while left > 0:
                     chunk = self.rfile.read(min(262144, left))
@@ -225,6 +299,20 @@ class Handler(BaseHTTPRequestHandler):
             if not n or not os.path.exists(os.path.join(pdir(n), 'script.txt')): return self._err(400, 'احفظ المشروع والنص أولًا')
             ok, msg = start_job(n, bool(b.get('final'))); return self._send(200 if ok else 409, dict(ok=ok, error=msg))
         if path == '/api/stop': return self._send(200, dict(ok=stop_job()))
+        if path == '/api/git/push':
+            b = self._body_json(); n = clean_name(b.get('name'))
+            if not n: return self._err(400, 'name')
+            ok, msg = git_push(n, str(b.get('message') or '')); return self._send(200 if ok else 500, dict(ok=ok, message=msg)) if ok else self._err(500, msg)
+        if path == '/api/git/private':
+            ok, msg = make_private(); return self._send(200, dict(ok=True)) if ok else self._err(500, msg)
+        if path == '/api/cloud/run':
+            b = self._body_json(); n = clean_name(b.get('name'))
+            if not n or not os.path.exists(os.path.join(pdir(n), 'script.txt')): return self._err(400, 'احفظ المشروع ثم ارفعه أولًا')
+            rc, out = cloud_run(n, load_project(n)['settings'], 'preview' if b.get('quality') == 'preview' else 'final')
+            return self._send(200, dict(ok=True)) if rc == 0 else self._err(500, out[-300:] or 'gh فشل')
+        if path == '/api/cloud/download':
+            b = self._body_json(); n = clean_name(b.get('name')); ok, out = cloud_download(n, b.get('run_id')) if n else (False, 'name')
+            return self._send(200, dict(ok=True, url=f'/cloud/{quote(n)}/video.mp4')) if ok else self._err(500, out or 'تعذّر التنزيل')
         if path == '/api/export':
             n = clean_name(self._body_json().get('name')); dst = export_video(n) if n else None
             return self._send(200, dict(ok=bool(dst), path=dst)) if dst else self._err(404, 'لا يوجد فيديو أو مجلد التنزيل غير متاح (شغّل termux-setup-storage)')
